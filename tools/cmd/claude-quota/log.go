@@ -240,7 +240,7 @@ func agents(log []Entry) *ordered[*Agent] {
 	out := newOrdered[*Agent]()
 	for _, e := range log {
 		if e.Kind == "start" {
-			out.put(e.ID, &Agent{Entry: e})
+			out.put(e.ID, &Agent{Entry: e, AgentRef: str(e.Ref)})
 			continue
 		}
 		a := out.m[e.ID]
@@ -295,6 +295,50 @@ func active(a *Agent, lo, hi float64) float64 {
 		span -= max(0, min(hi, end, p1)-max(lo, a.T, p.from))
 	}
 	return max(0, span)
+}
+
+// stoppedAt: when a limit stopped an agent still logged as running: the first reading at the
+// 5-hour or weekly limit since it started or was last resumed.
+func stoppedAt(a *Agent, snaps []Entry) (float64, string, bool) {
+	from := a.T
+	if n := len(a.Paused); n > 0 && !a.Paused[n-1].open {
+		from = max(from, a.Paused[n-1].to)
+	}
+	for _, s := range snaps {
+		switch {
+		case s.T < from:
+		case s.Five >= 100:
+			return s.T, "the 5h limit", true
+		case s.Week >= 100:
+			return s.T, "the weekly limit", true
+		}
+	}
+	return 0, "", false
+}
+
+func snapshots(log []Entry) []Entry {
+	var out []Entry
+	for _, e := range log {
+		if e.Kind == "snap" {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// sprintAt: the sprint in force at now, if any. The latest `sprint` entry rules; `sprint off`
+// logs one that ends at once.
+func sprintAt(log []Entry, now float64) *Entry {
+	var last *Entry
+	for i := range log {
+		if log[i].Kind == "sprint" {
+			last = &log[i]
+		}
+	}
+	if last != nil && last.Expires > now {
+		return last
+	}
+	return nil
 }
 
 // queued: work queued for a later window and not yet handed out or dropped.
@@ -381,6 +425,17 @@ func resets(log []Entry) []*Reset {
 		}
 	}
 	return out.values()
+}
+
+// weekResets: the live resets that refill the week.
+func weekResets(log []Entry, now float64) []*Reset {
+	var out []*Reset
+	for _, r := range liveResets(log, now) {
+		if r.Window != "five" {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 func liveResets(log []Entry, now float64) []*Reset {

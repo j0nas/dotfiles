@@ -654,8 +654,15 @@ func TestWaitSleepsToTheResetThenHandsOut(t *testing.T) {
 	if code != 0 {
 		t.Fatal(e)
 	}
-	if len(h.slept) == 0 || h.slept[0] != 7260*time.Second {
-		t.Errorf("slept %v, want 7260s first", h.slept)
+	total := time.Duration(0)
+	for _, d := range h.slept {
+		if d > 600*time.Second {
+			t.Errorf("slept %v in one go, want steps of 10 min at most", d)
+		}
+		total += d
+	}
+	if total != 7260*time.Second {
+		t.Errorf("slept %v in all, want 7260s", total)
 	}
 	if !strings.HasPrefix(out, "waiting for the 5h window to reset (~") || !strings.HasSuffix(out, "nothing suspended or queued\n") {
 		t.Errorf("out %q", out)
@@ -683,6 +690,220 @@ func TestStatusShowsOpenAgentsQueueAndScoped(t *testing.T) {
 	}
 }
 
+// --- sprint and limit stops ------------------------------------------------------------------
+
+// usageAt is the endpoint's answer: both windows' levels and reset times (epoch seconds).
+func usageAt(five, week, fiveAt, weekAt float64) *usageResp {
+	iso := func(t float64) *string {
+		s := time.UnixMicro(int64(t * 1e6)).UTC().Format(time.RFC3339Nano)
+		return &s
+	}
+	u := &usageResp{}
+	u.FiveHour = &struct {
+		Utilization float64 `json:"utilization"`
+		ResetsAt    *string `json:"resets_at"`
+	}{five, iso(fiveAt)}
+	u.SevenDay = &struct {
+		Utilization float64 `json:"utilization"`
+		ResetsAt    *string `json:"resets_at"`
+	}{week, iso(weekAt)}
+	return u
+}
+
+func (h *harness) sprintLine(until float64) string {
+	return `{"t": ` + ftoa(h.clock-10) + `, "kind": "sprint", "expires": ` + ftoa(until) + `, "note": null}`
+}
+
+func TestSprintOnLastsUntilTheWeekAfterTheResetLapses(t *testing.T) {
+	h := newHarness(t)
+	h.seed(h.freshSnap(10, 5)) // the week resets three days on
+	if code, _, e := h.run("reset", "add", "both", "2026-11-08"); code != 0 {
+		t.Fatal(e)
+	}
+	// The reset lapses five days on, after this week's reset: a week refilled before then lasts
+	// until the next weekly reset, ten days on.
+	code, out, e := h.run("sprint", "on", "--note", "use the reset")
+	want := "sprint on until " + at(h.clock+10*86400).Format("Mon Jan 02 15:04") + " (in 10d0h)\n"
+	if code != 0 || out != want {
+		t.Errorf("code %d out %q err %q, want %q", code, out, e, want)
+	}
+	_, out, _ = h.run("status")
+	for _, w := range []string{
+		"5h    10%  resets in 2h0m   (90 pts to the 100% cap)\n",
+		"week  5%  resets in 3d0h   (95 pts to the 100% target)\n",
+		"sprint  until " + at(h.clock+10*86400).Format("Jan 02 15:04") + " (in 10d0h): agents run into the 5h limit and resume at the reset: use the reset\n",
+	} {
+		if !strings.Contains(out, w) {
+			t.Errorf("status lacks %q:\n%s", w, out)
+		}
+	}
+	if _, out, _ = h.run("status", "--target", "80"); !strings.Contains(out, "(75 pts to the 80% target)") {
+		t.Errorf("--target still wins: %s", out)
+	}
+}
+
+func TestSprintNeedsAnEndAndLapses(t *testing.T) {
+	h := newHarness(t)
+	h.seed(h.freshSnap(10, 5))
+	code, _, e := h.run("sprint", "on")
+	if code != 1 || !strings.Contains(e, "give --until") {
+		t.Errorf("no reset: code %d err %q", code, e)
+	}
+	if code, _, e = h.run("sprint", "on", "--until", "2026-11-01"); code != 1 || !strings.Contains(e, "which is past") {
+		t.Errorf("past: code %d err %q", code, e)
+	}
+	if _, out, _ := h.run("sprint"); out != "no sprint in force\n" {
+		t.Errorf("bare sprint: %q", out)
+	}
+	h.run("sprint", "on", "--until", "2026-11-03T04:00", "--note", "test")
+	if _, out, _ := h.run("sprint"); out != "sprint until Tue Nov 03 04:00 (in 2h3m): test\n" {
+		t.Errorf("show: %q", out)
+	}
+	h.clock += 3 * 3600 // past its end
+	h.seed(append(h.logLines(), h.freshSnap(10, 5))...)
+	if _, out, _ := h.run("status"); !strings.Contains(out, "(80 pts to the 90% cap)") || strings.Contains(out, "sprint") {
+		t.Errorf("lapsed: %s", out)
+	}
+	h.run("sprint", "on", "--until", "2026-11-04")
+	if _, out, _ := h.run("sprint", "off"); out != "sprint off\n" {
+		t.Errorf("off: %q", out)
+	}
+	if _, out, _ := h.run("sprint", "off"); out != "no sprint in force\n" {
+		t.Errorf("off again: %q", out)
+	}
+	if _, out, _ := h.run("log", "-n", "2"); !strings.Contains(out, "  sprint until 11-04 00:00\n") {
+		t.Errorf("log: %q", out)
+	}
+}
+
+func TestGuardInASprintLetsTheWindowFill(t *testing.T) {
+	h := newHarness(t)
+	h.seed(
+		h.sprintLine(h.clock+86400),
+		`{"t": `+ftoa(h.clock-1200)+`, "kind": "start", "id": "a1", "label": "w", "model": "opus", "task": null}`,
+		`{"t": `+ftoa(h.clock-1200)+`, "kind": "snap", "five": 50.0, "five_reset": `+ftoa(h.clock+1800)+`, "week": 5.0, "week_reset": `+ftoa(h.clock+86400)+`, "scoped": {}}`,
+		`{"t": `+ftoa(h.clock)+`, "kind": "snap", "five": 80.0, "five_reset": `+ftoa(h.clock+1800)+`, "week": 6.0, "week_reset": `+ftoa(h.clock+86400)+`, "scoped": {}}`,
+	)
+	_, out, _ := h.run("guard")
+	if out != "ok: at 80%, filling ~98 pts/h (from the fitted rates of what's running): its limit in ~12m, 17m before it resets\n" {
+		t.Errorf("guard: %q", out)
+	}
+}
+
+func TestPlanInASprint(t *testing.T) {
+	h := newHarness(t)
+	h.seed(h.sprintLine(h.clock+86400), h.freshSnap(10, 5))
+	_, out, _ := h.run("plan", "sonnet=2")
+	for _, w := range []string{"(90 pts to the 100% cap)", "A sprint with a large spare", "Sprint: while agents run, keep `claude-quota wait` going"} {
+		if !strings.Contains(out, w) {
+			t.Errorf("plan lacks %q:\n%s", w, out)
+		}
+	}
+}
+
+func TestStartLogsTheRef(t *testing.T) {
+	h := newHarness(t)
+	h.seed(h.freshSnap(10, 5))
+	_, id, _ := h.run("start", "x", "sonnet", "--ref", "agent-1")
+	id = strings.TrimSpace(id)
+	if l := h.logLines(); !strings.Contains(l[len(l)-1], `"ref":"agent-1"`) {
+		t.Errorf("start record %s", l[len(l)-1])
+	}
+	h.run("start", "y", "haiku")
+	if l := h.logLines(); strings.Contains(l[len(l)-1], `"ref"`) {
+		t.Errorf("no --ref, no key: %s", l[len(l)-1])
+	}
+	h.run("suspend", id)
+	if _, out, _ := h.run("resume", "--dry-run"); !strings.Contains(out, "→ resume it (SendMessage agent-1)") {
+		t.Errorf("resume: %q", out)
+	}
+}
+
+// An agent runs into the 5h limit while `wait` sleeps: one of its readings catches the window
+// spent, so at the reset the agent is handed out to resume, logged paused from that reading on.
+func TestWaitResumesTheAgentsTheLimitStopped(t *testing.T) {
+	h := newHarness(t)
+	reset, week := h.clock+7200, h.clock+3*86400
+	h.seed(
+		h.sprintLine(h.clock+86400),
+		`{"t": `+ftoa(h.clock-600)+`, "kind": "start", "id": "a1", "label": "work", "model": "opus", "task": "implement", "ref": "agent-7"}`,
+		h.freshSnap(95, 40),
+	)
+	h.a.fetch = func(string) (*usageResp, error) {
+		h.fetches++
+		if h.clock < reset {
+			return usageAt(100, 41, reset, week), nil
+		}
+		return usageAt(0, 41, reset+5*3600, week), nil
+	}
+	limit := h.clock + 600
+	code, out, e := h.run("wait")
+	if code != 0 {
+		t.Fatal(e)
+	}
+	if h.fetches != 2 {
+		t.Errorf("fetches = %d, want 2: the reading that caught the limit, then none until the reset", h.fetches)
+	}
+	if want := "resume a1  opus:implement  work → resume it (SendMessage agent-7): stopped by the 5h limit at " + atClock(limit) + "\n"; !strings.Contains(out, want) {
+		t.Errorf("out lacks %q:\n%s", want, out)
+	}
+	if !strings.Contains(out, "Sprint: start the queued work") {
+		t.Errorf("sprint advice: %s", out)
+	}
+	log, _ := h.a.entries()
+	ag := agents(log).m["a1"]
+	if len(ag.Paused) != 1 || ag.Paused[0].from != limit || ag.Paused[0].open || suspended(ag) {
+		t.Errorf("pauses %+v", ag.Paused)
+	}
+	if _, out, _ = h.run("resume", "--dry-run"); out != "nothing suspended or queued\nSprint: agents are still running: run `claude-quota wait` in the background again, for the next reset.\n" {
+		t.Errorf("handed out twice: %q", out)
+	}
+}
+
+func TestWaitEndsWhenTheWeekIsSpentWithAResetOpen(t *testing.T) {
+	h := newHarness(t)
+	reset, week := h.clock+7200, h.clock+3*86400
+	h.seed(
+		`{"t": `+ftoa(h.clock-600)+`, "kind": "start", "id": "a1", "label": "work", "model": "opus", "task": null}`,
+		`{"t": `+ftoa(h.clock-600)+`, "kind": "reset", "id": "r1", "window": "both", "expires": `+ftoa(h.clock+5*86400)+`, "note": null}`,
+		h.freshSnap(50, 97),
+	)
+	h.a.fetch = func(string) (*usageResp, error) { h.fetches++; return usageAt(60, 100, reset, week), nil }
+	code, out, e := h.run("wait")
+	if code != 0 || len(h.slept) != 1 {
+		t.Fatalf("code %d slept %v err %q", code, h.slept, e)
+	}
+	if !strings.Contains(out, "the week is spent ("+atClock(h.clock)+") and limit reset r1 is open: have it redeemed") {
+		t.Errorf("out: %q", out)
+	}
+}
+
+func TestWaitWaitsUntilTheResetIsRedeemed(t *testing.T) {
+	h := newHarness(t)
+	week := h.clock + 3*86400
+	h.seed(
+		`{"t": `+ftoa(h.clock-600)+`, "kind": "reset", "id": "r1", "window": "both", "expires": `+ftoa(h.clock+5*86400)+`, "note": null}`,
+		`{"t": `+ftoa(h.clock)+`, "kind": "snap", "five": 30.0, "five_reset": `+ftoa(h.clock+7200)+`, "week": 100.0, "week_reset": `+ftoa(week)+`, "scoped": {}}`,
+	)
+	h.a.fetch = func(string) (*usageResp, error) {
+		h.fetches++
+		if h.fetches < 3 {
+			return usageAt(30, 100, h.clock+7200, week), nil
+		}
+		return usageAt(0, 0, h.clock+7200, week), nil // redeemed: both refilled, the reset times kept
+	}
+	code, out, e := h.run("wait")
+	if code != 0 {
+		t.Fatal(e)
+	}
+	if !strings.HasPrefix(out, "the week is spent: waiting until limit reset r1 is redeemed") || !strings.HasSuffix(out, "nothing suspended or queued\n") {
+		t.Errorf("out: %q", out)
+	}
+	if len(h.slept) != 3 || strings.Contains(out, "reset r1  a week + 5h reset") {
+		t.Errorf("slept %v; the redeemed reset should be gone from status:\n%s", h.slept, out)
+	}
+}
+
 // --- command line -----------------------------------------------------------------------------
 
 func TestHelpGoesToStdoutWithExit0(t *testing.T) {
@@ -706,9 +927,9 @@ func TestUsageErrorsExit2OnStderr(t *testing.T) {
 		args []string
 		msg  string
 	}{
-		{[]string{"start"}, "usage: claude-quota start [-h] [--kind KIND] label model\nclaude-quota start: error: the following arguments are required: label, model\n"},
+		{[]string{"start"}, "usage: claude-quota start [-h] [--kind KIND] [--ref REF] label model\nclaude-quota start: error: the following arguments are required: label, model\n"},
 		{[]string{"start", "a", "b", "c"}, topUsage + "claude-quota: error: unrecognized arguments: c\n"},
-		{[]string{"bogus"}, topUsage + "claude-quota: error: invalid choice: 'bogus' (choose from 'status', 'start', 'end', 'plan', 'learn', 'guard', 'watch', 'suspend', 'queue', 'wait', 'resume', 'reset', 'log')\n"},
+		{[]string{"bogus"}, topUsage + "claude-quota: error: invalid choice: 'bogus' (choose from 'status', 'start', 'end', 'plan', 'learn', 'guard', 'watch', 'suspend', 'queue', 'wait', 'resume', 'reset', 'sprint', 'log')\n"},
 		{[]string{"status", "--bad"}, topUsage + "claude-quota: error: unrecognized arguments: --bad\n"},
 		{[]string{"log", "-n", "x"}, "usage: claude-quota log [-h] [-n N]\nclaude-quota log: error: argument -n: invalid int value: 'x'\n"},
 		{[]string{"log", "-n"}, "usage: claude-quota log [-h] [-n N]\nclaude-quota log: error: argument -n: expected one argument\n"},

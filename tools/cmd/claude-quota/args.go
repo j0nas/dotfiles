@@ -11,7 +11,7 @@ import (
 )
 
 const topUsage = `usage: claude-quota [-h]
-                    {status,start,end,plan,learn,guard,watch,suspend,queue,wait,resume,reset,log}
+                    {status,start,end,plan,learn,guard,watch,suspend,queue,wait,resume,reset,sprint,log}
                     ...
 `
 
@@ -20,7 +20,7 @@ claude-quota: read the account's Claude usage, log it, learn what agents cost,
 plan spend.
 
 positional arguments:
-  {status,start,end,plan,learn,guard,watch,suspend,queue,wait,resume,reset,log}
+  {status,start,end,plan,learn,guard,watch,suspend,queue,wait,resume,reset,sprint,log}
     status              snapshot and show the windows (the default)
     start               log an agent starting; prints its id
     end                 log an agent finished, with the tokens it reported
@@ -38,13 +38,14 @@ positional arguments:
     resume              hand out the suspended agents and queued work now
     reset               log a limit reset to spend before it expires; list
                         them
+    sprint              spend the quota to its limits until a date; show it
     log                 show the latest log entries
 
 optional arguments:
   -h, --help            show this help message and exit
 `
 
-var commandNames = []string{"status", "start", "end", "plan", "learn", "guard", "watch", "suspend", "queue", "wait", "resume", "reset", "log"}
+var commandNames = []string{"status", "start", "end", "plan", "learn", "guard", "watch", "suspend", "queue", "wait", "resume", "reset", "sprint", "log"}
 
 type posSpec struct {
 	dest    string
@@ -59,13 +60,13 @@ type optSpec struct {
 }
 
 type cmdSpec struct {
-	prog    string
-	usage   string
-	help    string
-	pos     []posSpec
-	opts    []optSpec
-	subs    []string // subcommand names, for queue and reset
-	subHelp string
+	prog  string
+	usage string
+	help  string
+	pos   []posSpec
+	opts  []optSpec
+	subs  []string // subcommand names, for queue, reset and sprint
+	def   string   // the subcommand a bare group name runs
 }
 
 var helpOpt = optSpec{flags: []string{"-h", "--help"}, dest: "help", typ: "help"}
@@ -85,14 +86,15 @@ var specs = map[string]*cmdSpec{
   -h, --help       show this help message and exit
   --target TARGET
 `, nil, opt("target", "float", "--target")),
-	"start": spec("claude-quota start", "usage: claude-quota start [-h] [--kind KIND] label model\n", `positional arguments:
+	"start": spec("claude-quota start", "usage: claude-quota start [-h] [--kind KIND] [--ref REF] label model\n", `positional arguments:
   label
   model        one of haiku, sonnet, opus, fable
 
 optional arguments:
   -h, --help   show this help message and exit
   --kind KIND  implement, review, research, design, mechanical…
-`, []posSpec{p1("label"), p1("model")}, opt("kind", "str", "--kind")),
+  --ref REF    the session's handle on it, e.g. its agent id for SendMessage
+`, []posSpec{p1("label"), p1("model")}, opt("kind", "str", "--kind"), opt("ref", "str", "--ref")),
 	"end": spec("claude-quota end", "usage: claude-quota end [-h] [--outcome OUTCOME] id tokens\n", `positional arguments:
   id
   tokens             e.g. 229k
@@ -151,10 +153,11 @@ optional arguments:
 	"queue list": spec("claude-quota queue list", "usage: claude-quota queue list [-h]\n", `optional arguments:
   -h, --help  show this help message and exit
 `, nil),
-	"wait": spec("claude-quota wait", "usage: claude-quota wait [-h] [--margin MARGIN]\n", `optional arguments:
+	"wait": spec("claude-quota wait", "usage: claude-quota wait [-h] [--margin MARGIN] [--every EVERY]\n", `optional arguments:
   -h, --help       show this help message and exit
   --margin MARGIN  minutes past the reset
-`, nil, opt("margin", "float", "--margin")),
+  --every EVERY    seconds between readings while agents run
+`, nil, opt("margin", "float", "--margin"), opt("every", "float", "--every")),
 	"resume": spec("claude-quota resume", "usage: claude-quota resume [-h] [--dry-run]\n", `optional arguments:
   -h, --help  show this help message and exit
   --dry-run   list them without marking them handed out
@@ -177,6 +180,18 @@ optional arguments:
 	"reset list": spec("claude-quota reset list", "usage: claude-quota reset list [-h]\n", `optional arguments:
   -h, --help  show this help message and exit
 `, nil),
+	"sprint on": spec("claude-quota sprint on", "usage: claude-quota sprint on [-h] [--until UNTIL] [--note NOTE]\n", `optional arguments:
+  -h, --help     show this help message and exit
+  --until UNTIL  local date or date and time it ends; by default the first
+                 weekly reset after the last open limit reset expires
+  --note NOTE
+`, nil, opt("until", "str", "--until"), opt("note", "str", "--note")),
+	"sprint off": spec("claude-quota sprint off", "usage: claude-quota sprint off [-h]\n", `optional arguments:
+  -h, --help  show this help message and exit
+`, nil),
+	"sprint show": spec("claude-quota sprint show", "usage: claude-quota sprint show [-h]\n", `optional arguments:
+  -h, --help  show this help message and exit
+`, nil),
 	"log": spec("claude-quota log", "usage: claude-quota log [-h] [-n N]\n", `optional arguments:
   -h, --help  show this help message and exit
   -n N
@@ -185,7 +200,7 @@ optional arguments:
 
 // Parents of the two commands that take a subcommand.
 var groups = map[string]*cmdSpec{
-	"queue": {prog: "claude-quota queue", usage: "usage: claude-quota queue [-h] {add,drop,list} ...\n", subs: []string{"add", "drop", "list"},
+	"queue": {prog: "claude-quota queue", usage: "usage: claude-quota queue [-h] {add,drop,list} ...\n", subs: []string{"add", "drop", "list"}, def: "list",
 		help: `usage: claude-quota queue [-h] {add,drop,list} ...
 
 positional arguments:
@@ -197,7 +212,7 @@ positional arguments:
 optional arguments:
   -h, --help       show this help message and exit
 `},
-	"reset": {prog: "claude-quota reset", usage: "usage: claude-quota reset [-h] {add,used,list} ...\n", subs: []string{"add", "used", "list"},
+	"reset": {prog: "claude-quota reset", usage: "usage: claude-quota reset [-h] {add,used,list} ...\n", subs: []string{"add", "used", "list"}, def: "list",
 		help: `usage: claude-quota reset [-h] {add,used,list} ...
 
 positional arguments:
@@ -208,6 +223,18 @@ positional arguments:
 
 optional arguments:
   -h, --help       show this help message and exit
+`},
+	"sprint": {prog: "claude-quota sprint", usage: "usage: claude-quota sprint [-h] {on,off,show} ...\n", subs: []string{"on", "off", "show"}, def: "show",
+		help: `usage: claude-quota sprint [-h] {on,off,show} ...
+
+positional arguments:
+  {on,off,show}
+    on           plan both windows to their limits until a date
+    off          end the sprint now
+    show         the sprint in force, if any (the default)
+
+optional arguments:
+  -h, --help     show this help message and exit
 `},
 }
 
@@ -540,7 +567,7 @@ func parseGroup(g *cmdSpec, name string, toks, extras []string) (*parsed, *parse
 		extras = append(extras, t)
 	}
 	if sub == "" {
-		return finish(&parsed{vals: map[string][]string{}, set: map[string]bool{}}, name+" list", extras)
+		return finish(&parsed{vals: map[string][]string{}, set: map[string]bool{}}, name+" "+g.def, extras)
 	}
 	if !contains(g.subs, sub) {
 		return nil, &parseError{err: g.usage + g.prog + ": error: invalid choice: " + pyRepr(sub) + " (choose from " + reprList(g.subs) + ")\n", code: 2}

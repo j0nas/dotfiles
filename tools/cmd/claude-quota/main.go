@@ -18,7 +18,14 @@
 // `watch`, run in the background beside them, exits once the window will reach its limit before
 // it resets, so the session can have them commit their work and stop. `suspend` logs each one
 // paused, `queue` holds work not started yet, and `wait` sleeps until the window resets and
-// then hands both out again. See `claude-quota --help`.
+// then hands both out again, with any agent a reading caught running at the limit.
+//
+// A sprint (`sprint on`, until a date) is for spending the quota freely, such as a limit reset
+// that would otherwise lapse: the week is planned to its limit and the 5-hour window to 100%.
+// Agents run into the 5-hour limit instead of pausing short of it, and `wait`, kept running in
+// the background, wakes the session at each reset with the agents it stopped. A week spent with
+// a reset still to redeem ends the wait early, since redeeming takes the user. See
+// `claude-quota --help`.
 package main
 
 import (
@@ -163,6 +170,12 @@ func (a *app) dispatch(p *parsed) error {
 		return a.cmdResetUsed(p)
 	case "reset list":
 		return a.cmdResetList()
+	case "sprint on":
+		return a.cmdSprintOn(p)
+	case "sprint off":
+		return a.cmdSprintOff()
+	case "sprint show":
+		return a.cmdSprintShow()
 	case "log":
 		return a.cmdLog(p)
 	}
@@ -391,9 +404,25 @@ func advise(state string, s Entry) string {
 	case "hold":
 		return "Start nothing more in this window: queue it (`claude-quota queue add`), " + then
 	case "limited":
-		return "Agents still running are stopped by the limit: log each with `claude-quota suspend <id> --ref <agent> --note \"…\"`, " + then
+		return fmt.Sprintf("The limit has stopped the agents still running: run `claude-quota wait` in the background. It exits at the reset (~%s) with them to resume, which wakes the session.", wake)
 	}
 	return ""
+}
+
+// pace holds the thresholds in force: a sprint's, else the standing ones.
+type pace struct {
+	target  float64 // the week is planned to this
+	fiveCap float64 // and the 5-hour window to this
+	at      float64 // agents pause at this % of the 5-hour window
+	lead    float64 // or this many minutes before its limit
+	sprint  *Entry
+}
+
+func (a *app) pace(log []Entry) pace {
+	if sp := sprintAt(log, a.time()); sp != nil {
+		return pace{target: 100, fiveCap: 100, at: 100, lead: 0, sprint: sp}
+	}
+	return pace{target: a.target, fiveCap: fiveCap, at: suspendAt, lead: lead}
 }
 
 // --- commands -----------------------------------------------------------------------------
@@ -404,8 +433,16 @@ func (a *app) showStatus(s Entry, target float64) error {
 		return err
 	}
 	now := s.T
-	a.printf("5h    %.0f%%  resets in %s   (%.0f pts to the %.0f%% cap)\n", s.Five, hours(*s.FiveReset-now), max(0, fiveCap-s.Five), fiveCap)
+	pc := a.pace(log)
+	a.printf("5h    %.0f%%  resets in %s   (%.0f pts to the %.0f%% cap)\n", s.Five, hours(*s.FiveReset-now), max(0, pc.fiveCap-s.Five), pc.fiveCap)
 	a.printf("week  %.0f%%  resets in %s   (%.0f pts to the %.0f%% target)\n", s.Week, hours(*s.WeekReset-now), max(0, target-s.Week), target)
+	if sp := pc.sprint; sp != nil {
+		line := fmt.Sprintf("sprint  until %s (in %s): agents run into the 5h limit and resume at the reset", at(sp.Expires).Format("Jan 02 15:04"), hours(sp.Expires-now))
+		if n := str(sp.Note); n != "" {
+			line += ": " + n
+		}
+		a.println(line)
+	}
 	for _, name := range s.Scoped.Keys {
 		if pct := s.Scoped.Vals[name]; pct != nil && *pct != 0 {
 			a.printf("      %s weekly %.0f%%\n", name, *pct)
@@ -453,15 +490,16 @@ func (a *app) cmdStatus(p *parsed) error {
 	if err != nil {
 		return err
 	}
-	if err := a.showStatus(s, p.float("target", a.target)); err != nil {
-		return err
-	}
 	log, err := a.entries()
 	if err != nil {
 		return err
 	}
+	pc := a.pace(log)
+	if err := a.showStatus(s, p.float("target", pc.target)); err != nil {
+		return err
+	}
 	if len(running(log)) > 0 {
-		state, why := learn(log).verdict(log, s, suspendAt, lead)
+		state, why := learn(log).verdict(log, s, pc.at, pc.lead)
 		a.printf("5h    %s: %s\n", state, why)
 		if state != "ok" {
 			a.printf("      %s\n", advise(state, s))

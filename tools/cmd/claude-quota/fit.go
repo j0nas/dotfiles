@@ -23,6 +23,7 @@ const (
 	burnSpan      = 30 * 60
 	watchEvery    = 180.0
 	waitMargin    = 2.0
+	waitEvery     = 600.0 // seconds between `wait`'s readings while agents run
 	sameReset     = 300.0 // seconds: readings whose reset times are this close are of one window
 	defaultTarget = 92.0
 )
@@ -390,6 +391,9 @@ func (m *Model) verdict(log []Entry, s Entry, at, leadMin float64) (string, stri
 			state = "suspend"
 		}
 		return state, fmt.Sprintf("%s: its limit in ~%s, before it resets in %s", pace, hours(eta), hours(toReset))
+	}
+	if at >= 100 { // a sprint: nothing pauses short of the limit
+		return "ok", fmt.Sprintf("%s: its limit in ~%s, %s before it resets", pace, hours(eta), hours(toReset-eta))
 	}
 	return "ok", fmt.Sprintf("%s: its limit in ~%s; suspend at %.0f%% or %.0f min before it", pace, hours(eta), at, leadMin)
 }

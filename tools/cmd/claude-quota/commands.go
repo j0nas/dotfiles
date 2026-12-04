@@ -21,7 +21,11 @@ func (a *app) cmdStart(p *parsed) error {
 	if k := p.str("kind"); k != nil {
 		task = *k
 	}
-	if err := a.appendEntry(map[string]any{"t": a.time(), "kind": "start", "id": id, "label": *p.str("label"), "model": model, "task": task}); err != nil {
+	e := map[string]any{"t": a.time(), "kind": "start", "id": id, "label": *p.str("label"), "model": model, "task": task}
+	if r := p.str("ref"); r != nil {
+		e["ref"] = *r
+	}
+	if err := a.appendEntry(e); err != nil {
 		return err
 	}
 	a.println(id)
@@ -151,7 +155,8 @@ func (a *app) cmdPlan(p *parsed) error {
 		return err
 	}
 	m := learn(log)
-	target := p.float("target", a.target)
+	pc := a.pace(log)
+	target := p.float("target", pc.target)
 	cost := map[string]float64{"week": 0, "five": 0}
 	count := 0.0
 	for _, w := range wants {
@@ -187,7 +192,7 @@ func (a *app) cmdPlan(p *parsed) error {
 		}
 	}
 	weekLeft := target - s.Week + extra["week"] - going["week"]
-	fiveLeft := max(0, fiveCap-s.Five+extra["five"]-going["five"])
+	fiveLeft := max(0, pc.fiveCap-s.Five+extra["five"]-going["five"])
 	if err := a.showStatus(s, target); err != nil {
 		return err
 	}
@@ -217,7 +222,10 @@ func (a *app) cmdPlan(p *parsed) error {
 		if extra["week"] != 0 {
 			a.println("        That counts the unredeemed limit reset: spend the week toward its limit before it expires, then redeem it.")
 		}
-		if *s.WeekReset-now < 24*3600 && spare > 15 {
+		switch {
+		case pc.sprint != nil && spare > 15:
+			a.println("        A sprint with a large spare: put it into quality (a stronger model, a review pass).")
+		case *s.WeekReset-now < 24*3600 && spare > 15:
 			a.println("        The reset is close and the spare is large: put it into quality (a stronger model, a review pass).")
 		}
 	}
@@ -235,14 +243,19 @@ func (a *app) cmdPlan(p *parsed) error {
 		a.printf("5h      about %d of %.6g fit in this window (~%.1f pts each, %.0f left); queue the rest for the reset in %s (`claude-quota queue add`, then `claude-quota wait` in the background).\n",
 			fit, count, each, fiveLeft, hours(*s.FiveReset-now))
 	}
-	if count != 0 {
+	switch {
+	case count == 0:
+	case pc.sprint != nil:
+		a.println("        Sprint: while agents run, keep `claude-quota wait` going in the background: when the limit stops them, it wakes the session at the reset to resume them.")
+	default:
 		a.println("        While agents run, keep `claude-quota watch` going in the background: it exits in time to pause them before the window's limit stops them.")
 	}
 	return nil
 }
 
-// reading takes a snapshot and then the verdict on it from the log as it stands after.
-func (a *app) reading(at, leadMin float64) (Entry, string, string, error) {
+// reading takes a snapshot and then the verdict on it from the log as it stands after, at the
+// thresholds given, else those in force.
+func (a *app) reading(p *parsed) (Entry, string, string, error) {
 	s, err := a.snapshot(fresh)
 	if err != nil {
 		return s, "", "", err
@@ -251,12 +264,13 @@ func (a *app) reading(at, leadMin float64) (Entry, string, string, error) {
 	if err != nil {
 		return s, "", "", err
 	}
-	state, why := learn(log).verdict(log, s, at, leadMin)
+	pc := a.pace(log)
+	state, why := learn(log).verdict(log, s, p.float("at", pc.at), p.float("lead", pc.lead))
 	return s, state, why, nil
 }
 
 func (a *app) cmdGuard(p *parsed) error {
-	s, state, why, err := a.reading(p.float("at", suspendAt), p.float("lead", lead))
+	s, state, why, err := a.reading(p)
 	if err != nil {
 		return err
 	}
@@ -272,7 +286,7 @@ func (a *app) cmdGuard(p *parsed) error {
 func (a *app) cmdWatch(p *parsed) error {
 	every := p.float("every", watchEvery)
 	for {
-		s, state, why, err := a.reading(p.float("at", suspendAt), p.float("lead", lead))
+		s, state, why, err := a.reading(p)
 		if err != nil {
 			return err
 		}
@@ -364,35 +378,57 @@ func (a *app) cmdQueueList() error {
 	return nil
 }
 
-// handOut lists the suspended agents and the queued work, and (unless dry) logs them handed
-// out: a suspended agent runs again from now, a queued item is started with `start` as any
-// agent is.
+// handOut lists the suspended agents, the agents a limit stopped and the queued work, and (unless
+// dry) logs them handed out: a suspended agent runs again from now, a stopped one is logged
+// suspended from the reading that caught the limit, and a queued item is started with `start`
+// as any agent is.
 func (a *app) handOut(dry bool) error {
 	log, err := a.entries()
 	if err != nil {
 		return err
 	}
+	pc := a.pace(log)
+	type stop struct {
+		ag  *Agent
+		t   float64
+		why string
+	}
 	var paused []*Agent
+	var stopped []stop
+	snaps := snapshots(log)
 	for _, ag := range agents(log).values() {
 		if suspended(ag) {
 			paused = append(paused, ag)
+		} else if ag.End == 0 {
+			if t, why, ok := stoppedAt(ag, snaps); ok {
+				stopped = append(stopped, stop{ag, t, why})
+			}
 		}
 	}
 	waiting := queued(log)
-	if len(paused) == 0 && len(waiting) == 0 {
+	if len(paused) == 0 && len(stopped) == 0 && len(waiting) == 0 {
 		a.println("nothing suspended or queued")
+		if pc.sprint != nil && len(running(log)) > 0 {
+			a.println("Sprint: agents are still running: run `claude-quota wait` in the background again, for the next reset.")
+		}
 		return nil
 	}
-	for _, ag := range paused {
+	resume := func(ag *Agent, note string) {
 		to := " → resume it"
 		if ag.AgentRef != "" {
 			to = " → resume it (SendMessage " + ag.AgentRef + ")"
 		}
 		line := fmt.Sprintf("resume %s  %s:%s  %s%s", ag.ID, ag.Model, ag.task(), ag.Label, to)
-		if n := str(ag.AgentNote); n != "" {
-			line += ": " + n
+		if note != "" {
+			line += ": " + note
 		}
 		a.println(line)
+	}
+	for _, ag := range paused {
+		resume(ag, str(ag.AgentNote))
+	}
+	for _, st := range stopped {
+		resume(st.ag, "stopped by "+st.why+" at "+atClock(st.t))
 	}
 	for _, q := range waiting {
 		line := fmt.Sprintf("start  %s  %s:%s  %s → `claude-quota start` it", q.ID, q.Model, q.task(), q.Label)
@@ -401,51 +437,168 @@ func (a *app) handOut(dry bool) error {
 		}
 		a.println(line)
 	}
-	if len(waiting) > 0 {
+	switch {
+	case pc.sprint != nil:
+		a.println("Sprint: start the queued work (`claude-quota plan` shows what fits this window), and run `claude-quota wait` in the background again while agents run: it wakes the session at the next reset with whatever the limit stops.")
+	case len(waiting) > 0:
 		a.println("Price the queued work with `claude-quota plan` first, leaving room for the session itself, and keep `claude-quota watch` going in the background while it runs.")
 	}
-	if !dry {
-		var ids []string
-		for _, ag := range paused {
-			ids = append(ids, ag.ID)
+	if dry {
+		return nil
+	}
+	var ids []string
+	for _, ag := range paused {
+		ids = append(ids, ag.ID)
+	}
+	for _, st := range stopped {
+		if err := a.appendEntry(map[string]any{"t": st.t, "kind": "suspend", "id": st.ag.ID, "ref": nil, "note": "stopped by " + st.why}); err != nil {
+			return err
 		}
-		for _, q := range waiting {
-			ids = append(ids, q.ID)
-		}
-		for _, id := range ids {
-			if err := a.appendEntry(map[string]any{"t": a.time(), "kind": "resume", "id": id}); err != nil {
-				return err
-			}
+		ids = append(ids, st.ag.ID)
+	}
+	for _, q := range waiting {
+		ids = append(ids, q.ID)
+	}
+	for _, id := range ids {
+		if err := a.appendEntry(map[string]any{"t": a.time(), "kind": "resume", "id": id}); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-// cmdWait sleeps until the 5-hour window resets, confirms it with a fresh reading, then hands
-// out what's suspended and queued. Run in the background, its exit wakes the session at the reset.
+func seconds(f float64) time.Duration { return time.Duration(max(0, f) * float64(time.Second)) }
+
+// cmdWait sleeps until the account can run again, then hands out what's suspended, stopped by a
+// limit, and queued. Run in the background, its exit wakes the session. It sleeps to the 5-hour
+// window's reset, taking a reading every so often while agents run: that puts the moment the
+// limit stops them on record, and a week spent with a limit reset still open ends the wait at
+// once, since only the user can redeem it. A spent week is waited out: until a reset is redeemed,
+// or else until the week resets.
 func (a *app) cmdWait(p *parsed) error {
+	every := max(60, p.float("every", waitEvery))
+	margin := p.float("margin", waitMargin) * 60
 	s, err := a.snapshot(fresh)
 	if err != nil {
 		return err
 	}
-	target := *s.FiveReset + p.float("margin", waitMargin)*60
-	a.printf("waiting for the 5h window to reset (~%s, in %s)\n", atClock(target), hours(target-a.time()))
-	a.sleep(time.Duration(max(0, target-a.time()) * float64(time.Second)))
-	n := s
-	for i := 0; i < 15; i++ { // the reading may lag the reset by a minute or two
-		if n, err = a.snapshot(0); err != nil {
+	if s.Week >= 100 {
+		n, err := a.waitWeek(s, every, margin)
+		if err != nil {
 			return err
 		}
-		if *n.FiveReset > *s.FiveReset+60 || n.Five < s.Five {
-			break
+		if n.Five < 100 {
+			return a.wake(n)
 		}
-		a.sleep(120 * time.Second)
+		s = n
 	}
-	if err := a.showStatus(n, a.target); err != nil {
+	target := *s.FiveReset + margin
+	a.printf("waiting for the 5h window to reset (~%s, in %s)\n", atClock(target), hours(target-a.time()))
+	spent := s.Five >= 100
+	for left := target - a.time(); left > 0; left = target - a.time() {
+		a.sleep(seconds(min(left, every)))
+		if spent || a.time() >= target {
+			continue
+		}
+		log, err := a.entries()
+		if err != nil {
+			return err
+		}
+		if len(running(log)) == 0 {
+			continue
+		}
+		r, err := a.snapshot(fresh)
+		if err != nil {
+			return err
+		}
+		spent = r.Five >= 100
+		if open := weekResets(log, r.T); r.Week >= 100 && len(open) > 0 {
+			a.redeemNow(r, open[0])
+			return nil
+		}
+	}
+	n, err := a.confirmReset(s, "five")
+	if err != nil {
+		return err
+	}
+	if n.Week >= 100 {
+		log, err := a.entries()
+		if err != nil {
+			return err
+		}
+		if open := weekResets(log, n.T); len(open) > 0 {
+			a.redeemNow(n, open[0])
+			return nil
+		}
+		if n, err = a.waitWeek(n, every, margin); err != nil {
+			return err
+		}
+	}
+	return a.wake(n)
+}
+
+func (a *app) redeemNow(r Entry, open *Reset) {
+	a.printf("the week is spent (%s) and limit reset %s is open: have it redeemed in Settings > Usage (web or desktop app), then run `claude-quota wait` in the background again. It hands out the work once the week is refilled.\n", atClock(r.T), open.ID)
+}
+
+// wake shows the windows and hands out the work.
+func (a *app) wake(n Entry) error {
+	log, err := a.entries()
+	if err != nil {
+		return err
+	}
+	if err := a.showStatus(n, a.pace(log).target); err != nil {
 		return err
 	}
 	a.println("")
 	return a.handOut(false)
+}
+
+// waitWeek sleeps while the week is spent: until a reset that refills it is redeemed, taking a
+// reading every so often to see it, or else until the week resets.
+func (a *app) waitWeek(s Entry, every, margin float64) (Entry, error) {
+	log, err := a.entries()
+	if err != nil {
+		return s, err
+	}
+	end := *s.WeekReset + margin
+	open := weekResets(log, s.T)
+	if len(open) > 0 {
+		a.printf("the week is spent: waiting until limit reset %s is redeemed (Settings > Usage, web or desktop app) or the week resets in %s\n", open[0].ID, hours(end-a.time()))
+	} else {
+		a.printf("the week is spent until it resets (~%s, in %s)\n", at(end).Format("Jan 02 15:04"), hours(end-a.time()))
+	}
+	for left := end - a.time(); left > 0; left = end - a.time() {
+		a.sleep(seconds(min(left, every)))
+		if len(open) == 0 || a.time() >= end {
+			continue
+		}
+		r, err := a.snapshot(fresh)
+		if err != nil {
+			return r, err
+		}
+		if r.Week < 100 || !sameWindow(s, r, "week") {
+			return r, nil
+		}
+	}
+	return a.confirmReset(s, "week")
+}
+
+// confirmReset: a reading after window w of s reset. The reading may lag the reset by a minute
+// or two.
+func (a *app) confirmReset(s Entry, w string) (Entry, error) {
+	n := s
+	var err error
+	for i := 0; i < 15; i++ {
+		if n, err = a.snapshot(0); err != nil {
+			return n, err
+		}
+		if *n.reset(w) > *s.reset(w)+60 || n.level(w) < s.level(w) {
+			break
+		}
+		a.sleep(120 * time.Second)
+	}
+	return n, nil
 }
 
 // deadline: an expiry as Settings > Usage shows it, in local time. A bare date means its
@@ -514,6 +667,83 @@ func (a *app) cmdResetList() error {
 	return nil
 }
 
+func (a *app) cmdSprintOn(p *parsed) error {
+	s, err := a.snapshot(fresh)
+	if err != nil {
+		return err
+	}
+	log, err := a.entries()
+	if err != nil {
+		return err
+	}
+	var until float64
+	if u := p.str("until"); u != nil {
+		if until, err = deadline(*u); err != nil {
+			return err
+		}
+	} else {
+		live := liveResets(log, s.T)
+		if len(live) == 0 {
+			return die("no open limit reset to end the sprint with: give --until, or log the reset first (`claude-quota reset add`)")
+		}
+		for _, r := range live {
+			end := r.Expires
+			if r.Window != "five" { // a week refilled before the reset lapses lasts until the week resets
+				end = *s.WeekReset
+				for end < r.Expires {
+					end += 7 * 86400
+				}
+			}
+			until = max(until, end)
+		}
+	}
+	now := a.time()
+	if until <= now {
+		return die("the sprint would end at %s, which is past", at(until).Format("2006-01-02 15:04"))
+	}
+	if err := a.appendEntry(map[string]any{"t": now, "kind": "sprint", "expires": until, "note": nullable(p.str("note"))}); err != nil {
+		return err
+	}
+	a.printf("sprint on until %s (in %s)\n", at(until).Format("Mon Jan 02 15:04"), hours(until-now))
+	return nil
+}
+
+func (a *app) cmdSprintOff() error {
+	log, err := a.entries()
+	if err != nil {
+		return err
+	}
+	now := a.time()
+	if sprintAt(log, now) == nil {
+		a.println("no sprint in force")
+		return nil
+	}
+	if err := a.appendEntry(map[string]any{"t": now, "kind": "sprint", "expires": now, "note": nil}); err != nil {
+		return err
+	}
+	a.println("sprint off")
+	return nil
+}
+
+func (a *app) cmdSprintShow() error {
+	log, err := a.entries()
+	if err != nil {
+		return err
+	}
+	now := a.time()
+	sp := sprintAt(log, now)
+	if sp == nil {
+		a.println("no sprint in force")
+		return nil
+	}
+	line := fmt.Sprintf("sprint until %s (in %s)", at(sp.Expires).Format("Mon Jan 02 15:04"), hours(sp.Expires-now))
+	if n := str(sp.Note); n != "" {
+		line += ": " + n
+	}
+	a.println(line)
+	return nil
+}
+
 func (a *app) cmdLog(p *parsed) error {
 	log, err := a.entries()
 	if err != nil {
@@ -551,6 +781,8 @@ func (a *app) cmdLog(p *parsed) error {
 			a.printf("%s  queue  %s  %s:%s  %s\n", when, e.ID, e.Model, e.task(), e.Label)
 		case "resume", "drop":
 			a.printf("%s  %-6s %s\n", when, e.Kind, e.ID)
+		case "sprint":
+			a.printf("%s  sprint until %s\n", when, at(e.Expires).Format("01-02 15:04"))
 		default:
 			tok := 0.0
 			if e.Tokens != nil {
