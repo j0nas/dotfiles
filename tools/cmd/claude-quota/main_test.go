@@ -731,7 +731,7 @@ func TestSprintOnLastsUntilTheWeekAfterTheResetLapses(t *testing.T) {
 	for _, w := range []string{
 		"5h    10%  resets in 2h0m   (90 pts to the 100% cap)\n",
 		"week  5%  resets in 3d0h   (95 pts to the 100% target)\n",
-		"sprint  until " + at(h.clock+10*86400).Format("Jan 02 15:04") + " (in 10d0h): agents run into the 5h limit and resume at the reset: use the reset\n",
+		"sprint  until " + at(h.clock+10*86400).Format("Jan 02 15:04") + " (in 10d0h): both windows to 100%; start only what fits before the 5h reset, queue the rest; never suspend: use the reset\n",
 	} {
 		if !strings.Contains(out, w) {
 			t.Errorf("status lacks %q:\n%s", w, out)
@@ -776,7 +776,7 @@ func TestSprintNeedsAnEndAndLapses(t *testing.T) {
 	}
 }
 
-func TestGuardInASprintLetsTheWindowFill(t *testing.T) {
+func TestGuardInASprintHoldsNewWorkButSuspendsNothing(t *testing.T) {
 	h := newHarness(t)
 	h.seed(
 		h.sprintLine(h.clock+86400),
@@ -785,7 +785,8 @@ func TestGuardInASprintLetsTheWindowFill(t *testing.T) {
 		`{"t": `+ftoa(h.clock)+`, "kind": "snap", "five": 80.0, "five_reset": `+ftoa(h.clock+1800)+`, "week": 6.0, "week_reset": `+ftoa(h.clock+86400)+`, "scoped": {}}`,
 	)
 	_, out, _ := h.run("guard")
-	if out != "ok: at 80%, filling ~98 pts/h (from the fitted rates of what's running): its limit in ~12m, 17m before it resets\n" {
+	want := "hold: at 80%, filling ~98 pts/h (from the fitted rates of what's running): its limit in ~12m, 17m before it resets; a sprint lets the running agents go on\nStart nothing more in this window: queue it"
+	if !strings.HasPrefix(out, want) || strings.Contains(out, "suspend") {
 		t.Errorf("guard: %q", out)
 	}
 }
@@ -794,7 +795,7 @@ func TestPlanInASprint(t *testing.T) {
 	h := newHarness(t)
 	h.seed(h.sprintLine(h.clock+86400), h.freshSnap(10, 5))
 	_, out, _ := h.run("plan", "sonnet=2")
-	for _, w := range []string{"(90 pts to the 100% cap)", "A sprint with a large spare", "Sprint: while agents run, keep `claude-quota wait` going"} {
+	for _, w := range []string{"(90 pts to the 100% cap)", "A sprint with a large spare", "Sprint: start only what fits before the reset and queue the rest", "Keep `claude-quota wait` going"} {
 		if !strings.Contains(out, w) {
 			t.Errorf("plan lacks %q:\n%s", w, out)
 		}

@@ -392,8 +392,8 @@ func (m *Model) verdict(log []Entry, s Entry, at, leadMin float64) (string, stri
 		}
 		return state, fmt.Sprintf("%s: its limit in ~%s, before it resets in %s", pace, hours(eta), hours(toReset))
 	}
-	if at >= 100 { // a sprint: nothing pauses short of the limit
-		return "ok", fmt.Sprintf("%s: its limit in ~%s, %s before it resets", pace, hours(eta), hours(toReset-eta))
+	if at >= 100 { // a sprint: nothing is suspended, but nothing more starts once the limit comes first
+		return "hold", fmt.Sprintf("%s: its limit in ~%s, %s before it resets; a sprint lets the running agents go on", pace, hours(eta), hours(toReset-eta))
 	}
 	return "ok", fmt.Sprintf("%s: its limit in ~%s; suspend at %.0f%% or %.0f min before it", pace, hours(eta), at, leadMin)
 }

@@ -246,7 +246,7 @@ func (a *app) cmdPlan(p *parsed) error {
 	switch {
 	case count == 0:
 	case pc.sprint != nil:
-		a.println("        Sprint: while agents run, keep `claude-quota wait` going in the background: when the limit stops them, it wakes the session at the reset to resume them.")
+		a.println("        Sprint: start only what fits before the reset and queue the rest: an agent the limit stops re-reads its whole transcript when resumed. Running agents aren't suspended. Keep `claude-quota wait` going in the background while agents run: it wakes the session at the reset with the queue and any agent the limit stopped.")
 	default:
 		a.println("        While agents run, keep `claude-quota watch` going in the background: it exits in time to pause them before the window's limit stops them.")
 	}

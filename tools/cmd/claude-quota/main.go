@@ -22,8 +22,10 @@
 //
 // A sprint (`sprint on`, until a date) is for spending the quota freely, such as a limit reset
 // that would otherwise lapse: the week is planned to its limit and the 5-hour window to 100%.
-// Agents run into the 5-hour limit instead of pausing short of it, and `wait`, kept running in
-// the background, wakes the session at each reset with the agents it stopped. A week spent with
+// Running agents are never suspended, but work is still scoped to the window: what won't fit
+// before the 5-hour reset is queued, not started, because an agent the limit stops re-reads its
+// whole transcript when resumed, likely uncached after the wait. `wait`, kept running in the
+// background, wakes the session at each reset with the queue and any agent the limit stopped. A week spent with
 // a reset still to redeem ends the wait early, since redeeming takes the user. See
 // `claude-quota --help`.
 package main
@@ -437,7 +439,7 @@ func (a *app) showStatus(s Entry, target float64) error {
 	a.printf("5h    %.0f%%  resets in %s   (%.0f pts to the %.0f%% cap)\n", s.Five, hours(*s.FiveReset-now), max(0, pc.fiveCap-s.Five), pc.fiveCap)
 	a.printf("week  %.0f%%  resets in %s   (%.0f pts to the %.0f%% target)\n", s.Week, hours(*s.WeekReset-now), max(0, target-s.Week), target)
 	if sp := pc.sprint; sp != nil {
-		line := fmt.Sprintf("sprint  until %s (in %s): agents run into the 5h limit and resume at the reset", at(sp.Expires).Format("Jan 02 15:04"), hours(sp.Expires-now))
+		line := fmt.Sprintf("sprint  until %s (in %s): both windows to 100%%; start only what fits before the 5h reset, queue the rest; never suspend", at(sp.Expires).Format("Jan 02 15:04"), hours(sp.Expires-now))
 		if n := str(sp.Note); n != "" {
 			line += ": " + n
 		}
