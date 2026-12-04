@@ -1,7 +1,8 @@
 #!/bin/bash
 # Claude Code statusLine: directory | model/effort | context | 5-hour and weekly
 # rate limits, all from the JSON Claude Code pipes to stdin, plus, on Fable
-# sessions, that model's own weekly bucket ("F"). No cost figures: they mean
+# sessions, that model's own weekly bucket ("F"), and a magenta "sprint" with its
+# time left while `claude-quota sprint` is on. No cost figures: they mean
 # nothing on a flat-rate subscription. A field stays empty until the first API
 # response (rate_limits also on plans without them), and its segment is left out.
 # Wired up via "statusLine" in Claude-settings.json; needs jq.
@@ -51,6 +52,12 @@ if [ -n "$ctx_pct" ]; then
 fi
 limit 5h "$f5" "$r5" 18000
 limit 7d "$w7" "$r7" 604800
+
+# A claude-quota sprint (agents spend the quota to its limits) is the latest
+# "sprint" entry in its log, in force until its "expires" epoch.
+qlog="${XDG_STATE_HOME:-$HOME/.local/state}/claude-quota/log.jsonl"
+sp="$(grep '"kind": *"sprint"' "$qlog" 2>/dev/null | tail -n 1 | jq -r '.expires // empty' 2>/dev/null)"
+[ -n "$sp" ] && [ "${sp%.*}" -gt "$(date +%s)" ] && add "\033[35msprint\033[0m/$(left "$sp")"
 
 # Fable's included-weekly bucket isn't in the stdin JSON, so ask the endpoint
 # /usage reads, with the OAuth token (macOS keychain). Cached 5 min; a failed
