@@ -1,0 +1,13 @@
+# Every Rust build on this Mac goes through sccache, so parallel coding agents, each in its own
+# git worktree with its own target/, reuse crates another worktree already compiled. Measured on
+# the mtg engine: a fresh worktree's first ./check.sh fell from 4,337 to 870 CPU seconds, its
+# target/ from 30 GB to 6 GB. A repo whose paths differ per worktree also needs SCCACHE_BASEDIRS
+# (the mtg engine sets it in engine/.cargo/config.toml).
+[build]
+rustc-wrapper = "sccache"
+# sccache can't cache incrementally compiled crates (cargo treats path dependencies as local, so
+# they'd all miss). A one-line change then rebuilds a crate in full: 704 CPU s against 515 there.
+incremental = false
+
+[env]
+SCCACHE_CACHE_SIZE = "20G"

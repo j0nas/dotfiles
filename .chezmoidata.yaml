@@ -3,6 +3,7 @@ packages:
     - age   # decrypts chezmoi-managed secrets via SSH key
     - libusb  # mtg-proxy's own Cameo driver cuts over USB through it
     - llmfit  # picks the right local LLM + quant for this machine's hardware
+    - sccache  # rustc cache shared across git worktrees: parallel agents' Rust builds reuse what another worktree compiled (dot_cargo/config.toml)
     - uv  # puts `uvx` on the system PATH for the Fusion360 MCP, which Claude spawns where mise's shims aren't. validate's uv is mise's (dot_config/mise/config.toml).
   casks:
     - nikitabobko/tap/aerospace
