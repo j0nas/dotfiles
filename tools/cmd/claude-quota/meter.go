@@ -484,7 +484,7 @@ type retroData struct {
 	resumePts        float64
 	rows             []agentRow
 	notes            []Entry
-	stopped          int
+	stopped          int // agents running when the window reached its limit
 	stalled          map[string]float64
 }
 
@@ -524,9 +524,6 @@ func gatherRetro(log []Entry, end float64, m *Model, ivs []interval) *retroData 
 		if p := perCore(s); p != nil && (r.peakLoad == nil || *s.Load > *r.peakLoad) {
 			v := *s.Load
 			r.peakLoad, r.ncpu = &v, *s.Ncpu
-		}
-		if s.Five >= 100 {
-			r.stopped = max(r.stopped, 1)
 		}
 	}
 	if r.ncpu == 0 { // cores from any reading, for peak concurrency against them
@@ -615,6 +612,12 @@ func gatherRetro(log []Entry, end float64, m *Model, ivs []interval) *retroData 
 		}
 	}
 	r.resumed = len(resumedIDs)
+	for _, s := range r.snaps { // the agents running when the window first reached its limit
+		if s.Five >= 100 {
+			r.stopped = runningAt(all, s.T)
+			break
+		}
+	}
 	for t := r.from; t < r.to; t += 60 {
 		r.peak = max(r.peak, runningAt(all, t))
 	}
@@ -785,7 +788,7 @@ func suggest(r *retroData) []string {
 		ideas = append(ideas, idea{r.other, fmt.Sprintf("the main session and other use took ~%.0f pts (%.0f%%): compact at breaks, fewer polling turns", r.other, 100*r.other/r.used)})
 	}
 	if r.stopped > 0 {
-		ideas = append(ideas, idea{20, "the window reached its limit with agents running: keep `claude-quota watch` going and suspend before it"})
+		ideas = append(ideas, idea{10 * float64(r.stopped), fmt.Sprintf("the limit stopped %s mid-task: start only what `plan` says fits before the reset, queue the rest", plural(r.stopped, "agent"))})
 	}
 	if len(r.stalled) > 0 {
 		ideas = append(ideas, idea{float64(len(r.stalled)) * 5, fmt.Sprintf("%d agents sat with no live process: check on an agent that says it's waiting on background work", len(r.stalled))})

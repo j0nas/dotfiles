@@ -360,3 +360,12 @@ func readFile(p string) (string, error) {
 	b, err := os.ReadFile(p)
 	return string(b), err
 }
+
+func TestPlanCountsTheMainSessionUntilTheReset(t *testing.T) {
+	h := newHarness(t)
+	h.seed(h.freshSnap(10, 5)) // the window resets in 2 h; a typical agent runs half an hour
+	_, out, _ := h.run("plan", "sonnet:implement=2")
+	if !strings.Contains(out, "(incl. ~2.0 h of the main session alongside)") {
+		t.Errorf("plan:\n%s", out)
+	}
+}

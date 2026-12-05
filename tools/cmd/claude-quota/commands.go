@@ -204,11 +204,14 @@ func (a *app) cmdPlan(p *parsed) error {
 		sum += w.n * m.runOf(w.model, w.kind)
 	}
 	// The main session (and anything else) keeps spending while the agents run: a parallel
-	// batch lasts about its longest run, a serial one the sum.
+	// batch lasts about its longest run, a serial one the sum. A session that runs agents stays
+	// up to watch them, at least until the 5-hour window resets (an overnight run spent ~3 pts
+	// an hour that way), so it's counted until then at least.
 	hoursRunning := longest
 	if p.flag("serial") {
 		hoursRunning = sum
 	}
+	hoursRunning = max(hoursRunning, (*s.FiveReset-s.T)/3600)
 	if count == 0 {
 		hoursRunning = 0
 	}
