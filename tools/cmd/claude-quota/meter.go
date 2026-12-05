@@ -529,6 +529,13 @@ func gatherRetro(log []Entry, end float64, m *Model, ivs []interval) *retroData 
 			r.stopped = max(r.stopped, 1)
 		}
 	}
+	if r.ncpu == 0 { // cores from any reading, for peak concurrency against them
+		for _, s := range snapshots(log) {
+			if s.Ncpu != nil {
+				r.ncpu = *s.Ncpu
+			}
+		}
+	}
 	all := agents(log).values()
 	typical := medianRuns(all)
 	starts := map[string]*float64{}
