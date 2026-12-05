@@ -167,9 +167,14 @@ func TestRetroPutsThePlanAgainstTheMeter(t *testing.T) {
 }
 
 func TestRetroSuggestsFewerAgentsFromTheLoad(t *testing.T) {
-	r := &retroData{planned: 30, agentPts: 72, peak: 6, peakLoad: ptr(150.0), ncpu: 18}
+	r := &retroData{planned: 30, agentPts: 72, peak: 6, peakLoad: ptr(150.0), peakRun: 6, ncpu: 18}
 	got := suggest(r)
 	if len(got) == 0 || got[0] != "6 agents at load 150 overran 2.4×: start at most 2" {
+		t.Errorf("suggest %q", got)
+	}
+	// load read only once the batch had gone: it says nothing of the six
+	r = &retroData{planned: 30, agentPts: 72, peak: 6, peakLoad: ptr(1.4), peakRun: 1, ncpu: 18}
+	if got := suggest(r); len(got) == 0 || got[0] != "6 agents overran 2.4×: start at most 4" {
 		t.Errorf("suggest %q", got)
 	}
 	r = &retroData{planned: 30, agentPts: 31, peak: 2, used: 60, other: 25, resumes: 3}

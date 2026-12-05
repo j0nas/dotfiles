@@ -478,6 +478,7 @@ type retroData struct {
 	resumed, resumes int
 	peak             int
 	peakLoad         *float64
+	peakRun          int // agents running at the reading of peak load
 	ncpu             float64
 	planned          float64
 	agentPts, other  float64
@@ -520,12 +521,6 @@ func gatherRetro(log []Entry, end float64, m *Model, ivs []interval) *retroData 
 		r.used += max(0, b.Five-a.Five)
 	}
 	r.week0, r.week1 = r.snaps[0].Week, r.snaps[len(r.snaps)-1].Week
-	for _, s := range r.snaps {
-		if p := perCore(s); p != nil && (r.peakLoad == nil || *s.Load > *r.peakLoad) {
-			v := *s.Load
-			r.peakLoad, r.ncpu = &v, *s.Ncpu
-		}
-	}
 	if r.ncpu == 0 { // cores from any reading, for peak concurrency against them
 		for _, s := range snapshots(log) {
 			if s.Ncpu != nil {
@@ -534,6 +529,12 @@ func gatherRetro(log []Entry, end float64, m *Model, ivs []interval) *retroData 
 		}
 	}
 	all := agents(log).values()
+	for _, s := range r.snaps {
+		if p := perCore(s); p != nil && (r.peakLoad == nil || *s.Load > *r.peakLoad) {
+			v := *s.Load
+			r.peakLoad, r.ncpu, r.peakRun = &v, *s.Ncpu, runningAt(all, s.T)
+		}
+	}
 	typical := medianRuns(all)
 	starts := map[string]*float64{}
 	for _, e := range log {
@@ -762,8 +763,8 @@ func suggest(r *retroData) []string {
 	if over >= 1.5 && r.peak >= 3 {
 		k := int(math.Ceil(float64(r.peak) * 2 / 3))
 		at := ""
-		if r.peakLoad != nil && r.ncpu > 0 {
-			per := *r.peakLoad / float64(r.peak)
+		if r.peakLoad != nil && r.ncpu > 0 && r.peakRun >= 2 && 2*r.peakRun >= r.peak { // load read while most of them ran
+			per := *r.peakLoad / float64(r.peakRun)
 			k = int(math.Floor(loadMax * r.ncpu / per))
 			at = fmt.Sprintf(" at load %.0f", *r.peakLoad)
 		}
