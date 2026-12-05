@@ -684,9 +684,12 @@ func (a *app) retro(log []Entry, end float64) []string {
 		ag += " (" + plural(r.resumes, "resume") + ")"
 	}
 	ag += fmt.Sprintf("; peak %d at once", r.peak)
-	if r.peakLoad != nil {
-		ag += fmt.Sprintf(", peak load %.0f on %.0f cores (%.1f× per core)", *r.peakLoad, r.ncpu, *r.peakLoad/r.ncpu)
-	} else {
+	switch {
+	case r.peakLoad != nil:
+		ag += fmt.Sprintf(" on %.0f cores, peak load %.0f (%.1f× per core)", r.ncpu, *r.peakLoad, *r.peakLoad/r.ncpu)
+	case r.ncpu > 0:
+		ag += fmt.Sprintf(" on %.0f cores, load not sampled", r.ncpu)
+	default:
 		ag += ", load not sampled"
 	}
 	out = append(out, ag)

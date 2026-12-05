@@ -374,3 +374,39 @@ func TestPlanCountsTheMainSessionUntilTheReset(t *testing.T) {
 		t.Errorf("plan:\n%s", out)
 	}
 }
+
+func TestReviewIncludesTheProjectSessionLog(t *testing.T) {
+	h := newHarness(t)
+	reset := t0 + 5*3600
+	h.clock = reset + 600
+	h.seed(meterLog(t0, reset)...)
+	dir := t.TempDir()
+	_ = os.WriteFile(dir+"/INDEX.md", []byte("- 2026-11-03 [Gate rework](2026-11-03-gate.md)\n"), 0o644)
+	_ = os.WriteFile(dir+"/2026-11-03-gate.md", []byte("## Decisions\n- one gate run per merge batch\n"), 0o644)
+	h.a.sessionDir = func() string { return dir }
+	_, out, _ := h.run("review")
+	b, _ := readFile(strings.TrimSpace(out))
+	for _, want := range []string{"## The project's session log", "[Gate rework]", "### 2026-11-03-gate.md", "one gate run per merge batch"} {
+		if !strings.Contains(b, want) {
+			t.Errorf("pack lacks %q", want)
+		}
+	}
+}
+
+func TestRetroShowsPeakLoadAgainstCores(t *testing.T) {
+	h := newHarness(t)
+	reset := h.clock + 600
+	var lines []string
+	for j := 0; j < 3; j++ {
+		lines = append(lines, jline(map[string]any{"t": reset - 4*3600 + float64(j)*60, "kind": "start", "id": "r" + itoa(j), "label": "r", "model": "opus", "task": "implement"}))
+	}
+	for i := 0; i < 6; i++ {
+		lines = append(lines, jline(map[string]any{"t": reset - 4*3600 + 300 + float64(i)*1800, "kind": "snap", "five": 10.0 * float64(i+1), "five_reset": reset, "week": 5.0, "week_reset": reset + 3*86400, "scoped": map[string]any{}, "load": 20.0 + 10*float64(i), "ncpu": 18.0}))
+	}
+	h.seed(lines...)
+	h.clock = reset + 60
+	_, out, e := h.run("retro")
+	if !strings.Contains(out, "peak 3 at once on 18 cores, peak load 70 (3.9× per core)\n") {
+		t.Errorf("retro:\n%s%s", out, e)
+	}
+}
