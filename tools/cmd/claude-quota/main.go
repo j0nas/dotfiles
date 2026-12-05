@@ -8,8 +8,12 @@
 // each model costs, spreading an agent's tokens evenly over its run, plus a per-hour baseline
 // for the main session and whatever else ran. The utilisation is whole percents and the 5-hour
 // window moves several times faster than the week, so the weekly rates come from the 5-hour
-// ones times the observed week-to-5h ratio once there's enough of it. `plan` prices the work
-// still to do against the budget left. A limit reset (Settings > Usage) refills the week, the
+// ones times the observed week-to-5h ratio once there's enough of it. Token reports leave out
+// cached context re-reads, so `learn` also fits the meter (meter.go): 5h points per agent-hour
+// of each model from the window's own movement, which `plan` prefers once a model has enough of
+// it. `plan` prices the work still to do against the budget left, and warns when the agents
+// would oversubscribe the machine. `retro`, also printed by `wait` at every reset, reviews a
+// closed window; `review` writes the evidence for an outside reviewer. A limit reset (Settings > Usage) refills the week, the
 // 5-hour window or both; logged with `reset add`, it counts as a full week more to spend until
 // it expires, and its redemption is read off the snapshots: a window drops while its reset time
 // stays put.
@@ -80,7 +84,10 @@ type app struct {
 	token          func() (string, error)
 	fetch          func(token string) (*usageResp, error)
 	randHex        func() string
-	target         float64 // CLAUDE_QUOTA_TARGET
+	load           func() (load, ncpu float64, ok bool) // nil: not sampled
+	procs          func(refs []string) []string         // nil: not sampled
+	sessionDir     func() string                        // the project's llm-sessions folder; nil or "": none
+	target         float64                              // CLAUDE_QUOTA_TARGET
 }
 
 // exitError ends the run with a message on stderr and a code.
@@ -105,7 +112,10 @@ func main() {
 			_, _ = rand.Read(b)
 			return hex.EncodeToString(b)
 		},
-		fetch: fetchUsage,
+		fetch:      fetchUsage,
+		load:       machineLoad,
+		procs:      liveRefs,
+		sessionDir: sessionLogDir,
 	}
 	a.token = a.credentials
 	os.Exit(a.run(os.Args[1:]))
@@ -165,7 +175,16 @@ func (a *app) dispatch(p *parsed) error {
 	case "wait":
 		return a.cmdWait(p)
 	case "resume":
+		if id := p.str("id"); id != nil {
+			return a.cmdResume(*id, p.str("note"))
+		}
 		return a.handOut(p.flag("dry_run"))
+	case "note":
+		return a.cmdNote(p)
+	case "retro":
+		return a.cmdRetro(p)
+	case "review":
+		return a.cmdReview(p)
 	case "reset add":
 		return a.cmdResetAdd(p)
 	case "reset used":
@@ -347,7 +366,29 @@ func (a *app) snapshot(maxAge float64) (Entry, error) {
 		return Entry{}, die("%v", err)
 	}
 	s := Entry{T: a.time(), Kind: "snap", Five: u.FiveHour.Utilization, FiveReset: fr, Week: u.SevenDay.Utilization, WeekReset: wr, Scoped: scoped}
-	if err := a.appendEntry(map[string]any{"t": s.T, "kind": "snap", "five": s.Five, "five_reset": fr, "week": s.Week, "week_reset": wr, "scoped": scoped}); err != nil {
+	rec := map[string]any{"t": s.T, "kind": "snap", "five": s.Five, "five_reset": fr, "week": s.Week, "week_reset": wr, "scoped": scoped}
+	if a.load != nil {
+		if l, n, ok := a.load(); ok {
+			s.Load, s.Ncpu = &l, &n
+			rec["load"], rec["ncpu"] = l, n
+		}
+	}
+	if a.procs != nil {
+		var refs []string
+		for _, ag := range running(log) {
+			if ag.AgentRef != "" {
+				refs = append(refs, ag.AgentRef)
+			}
+		}
+		if len(refs) > 0 {
+			s.Procs = a.procs(refs)
+			if s.Procs == nil {
+				s.Procs = []string{}
+			}
+			rec["procs"] = s.Procs
+		}
+	}
+	if err := a.appendEntry(rec); err != nil {
 		return Entry{}, err
 	}
 	return started(s), nil
@@ -483,6 +524,12 @@ func (a *app) showStatus(s Entry, target float64) error {
 	}
 	for _, q := range queued(log) {
 		a.printf("queued %s  %s:%s  %s\n", q.ID, q.Model, q.task(), q.Label)
+	}
+	quiet := stalls(log, now)
+	for _, ag := range running(log) {
+		if d, ok := quiet[ag.ID]; ok {
+			a.printf("hint  %s has had no live process for %s (agent-%s): if it says it's waiting on background work, check on it\n", ag.ID, hours(d), ag.AgentRef)
+		}
 	}
 	return nil
 }

@@ -11,7 +11,7 @@ import (
 )
 
 const topUsage = `usage: claude-quota [-h]
-                    {status,start,end,plan,learn,guard,watch,suspend,queue,wait,resume,reset,sprint,log}
+                    {status,start,end,plan,learn,guard,watch,suspend,queue,wait,resume,reset,sprint,log,note,retro,review}
                     ...
 `
 
@@ -20,7 +20,7 @@ claude-quota: read the account's Claude usage, log it, learn what agents cost,
 plan spend.
 
 positional arguments:
-  {status,start,end,plan,learn,guard,watch,suspend,queue,wait,resume,reset,sprint,log}
+  {status,start,end,plan,learn,guard,watch,suspend,queue,wait,resume,reset,sprint,log,note,retro,review}
     status              snapshot and show the windows (the default)
     start               log an agent starting; prints its id
     end                 log an agent finished, with the tokens it reported
@@ -35,21 +35,27 @@ positional arguments:
     queue               work waiting for a later window; list it
     wait                sleep until the 5h window resets, then hand out the
                         work
-    resume              hand out the suspended agents and queued work now
+    resume              log one agent resumed; with no id, hand out the
+                        suspended agents and queued work now
     reset               log a limit reset to spend before it expires; list
                         them
     sprint              spend the quota to its limits until a date; show it
     log                 show the latest log entries
+    note                log a workflow note for the retrospective
+    retro               the retrospective of a closed 5h window
+    review              write an evidence pack for an outside workflow
+                        review; prints its path
 
 optional arguments:
   -h, --help            show this help message and exit
 `
 
-var commandNames = []string{"status", "start", "end", "plan", "learn", "guard", "watch", "suspend", "queue", "wait", "resume", "reset", "sprint", "log"}
+var commandNames = []string{"status", "start", "end", "plan", "learn", "guard", "watch", "suspend", "queue", "wait", "resume", "reset", "sprint", "log", "note", "retro", "review"}
 
 type posSpec struct {
 	dest    string
 	plus    bool // one or more (argparse nargs="+")
+	opt     bool // zero or one (argparse nargs="?")
 	choices []string
 }
 
@@ -158,10 +164,35 @@ optional arguments:
   --margin MARGIN  minutes past the reset
   --every EVERY    seconds between readings while agents run
 `, nil, opt("margin", "float", "--margin"), opt("every", "float", "--every")),
-	"resume": spec("claude-quota resume", "usage: claude-quota resume [-h] [--dry-run]\n", `optional arguments:
+	"resume": spec("claude-quota resume", "usage: claude-quota resume [-h] [--dry-run] [--note NOTE] [id]\n", `positional arguments:
+  id           an agent suspended, stopped by the limit, or finished and
+               resumed (to merge, to fix): logged resumed now. Without it,
+               every suspended agent and queued item is handed out
+
+optional arguments:
+  -h, --help   show this help message and exit
+  --dry-run    list them without marking them handed out
+  --note NOTE  why it was resumed
+`, []posSpec{{dest: "id", opt: true}}, opt("dry_run", "bool", "--dry-run"), opt("note", "str", "--note")),
+	"note": spec("claude-quota note", "usage: claude-quota note [-h] text [text ...]\n", `positional arguments:
+  text        what happened, e.g. "check.sh took 45 min under load"
+
+optional arguments:
   -h, --help  show this help message and exit
-  --dry-run   list them without marking them handed out
-`, nil, opt("dry_run", "bool", "--dry-run")),
+`, []posSpec{{dest: "text", plus: true}}),
+	"retro": spec("claude-quota retro", "usage: claude-quota retro [-h] [-n N] [when]\n", `positional arguments:
+  when        a local date and time inside the window, e.g. 2026-12-05T08:00;
+              by default the last window closed
+
+optional arguments:
+  -h, --help  show this help message and exit
+  -n N        the last N windows closed, oldest first
+`, []posSpec{{dest: "when", opt: true}}, opt("n", "int", "-n")),
+	"review": spec("claude-quota review", "usage: claude-quota review [-h] [-n N] [--out OUT]\n", `optional arguments:
+  -h, --help  show this help message and exit
+  -n N        windows to cover (default 6)
+  --out OUT   where to write the markdown (default: the state folder)
+`, nil, opt("n", "int", "-n"), opt("out", "str", "--out")),
 	"reset add": spec("claude-quota reset add", "usage: claude-quota reset add [-h] [--note NOTE] {week,5h,both} expires\n", `positional arguments:
   {week,5h,both}  what it refills
   expires         local date or date and time, e.g. 2026-10-22 or
@@ -493,6 +524,9 @@ func parse(sp *cmdSpec, toks []string) (*parsed, []string, *parseError) {
 			p.vals[o.dest] = []string{v}
 			p.set[o.dest] = true
 		}
+	}
+	for next < len(sp.pos) && sp.pos[next].opt {
+		next++
 	}
 	if next < len(sp.pos) {
 		var names []string

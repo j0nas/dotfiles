@@ -22,6 +22,10 @@ func (a *app) cmdStart(p *parsed) error {
 		task = *k
 	}
 	e := map[string]any{"t": a.time(), "kind": "start", "id": id, "label": *p.str("label"), "model": model, "task": task}
+	if log, err := a.entries(); err == nil { // what plan would price it at, for the retrospective
+		five, _, _ := learn(log).cost(model, str(p.str("kind")))
+		e["est"] = math.Round(five*10) / 10
+	}
 	if r := p.str("ref"); r != nil {
 		e["ref"] = *r
 	}
@@ -80,8 +84,30 @@ func (a *app) cmdLearn() error {
 	}
 	a.printf("  baseline (main session and other use): week %.2f %%/h, 5h %.2f %%/h\n", m.Baseline["week"], m.Baseline["five"])
 	a.printf("  an agent's median run: %.0f min\n", m.RunHours*60)
+	mt := m.Meter
+	a.printf("meter: 5h points per agent-hour, from %d intervals between readings (plan uses it past %.0f agent-hours):\n", mt.Intervals, meterMinHours)
+	for _, mo := range models {
+		use := "tokens"
+		if m.useMeter(mo) {
+			use = "meter"
+		}
+		five, _, _ := m.cost(mo, "")
+		a.printf("  %-7s %5.1f pts/h   seen %6.1f agent-h   mean run %3.0f min   resumes/agent %.2f   → %4.1f pts an agent (%s)\n",
+			mo, mt.Rate[mo], mt.Hours[mo], m.runOf(mo, "")*60, m.ResumesPer[mo], five, use)
+	}
+	a.printf("  baseline (main session and other use) %.1f pts/h; a resume %.1f pts (%.0f seen)\n", mt.Base, mt.Resume, mt.Resumes)
+	if lf := m.Load; lf != nil && lf.Ncpu > 0 {
+		line := fmt.Sprintf("  load: %d readings with agents running on %.0f cores", lf.Readings, lf.Ncpu)
+		if lf.PerAgent > 0 {
+			line += fmt.Sprintf("; %.1f idle + %.1f per agent", lf.Idle, lf.PerAgent)
+		}
+		if lf.HotHours > 0 {
+			line += fmt.Sprintf("; past %.0f× per core the meter saw %.2f× the fitted cost (%.1f agent-h)", loadMax, lf.Hot, lf.HotHours)
+		}
+		a.println(line)
+	}
 	if len(m.Sizes) > 0 {
-		a.println("by model and kind: median tokens, outcomes (merged/fixed/partial/discarded)")
+		a.println("by model and kind: median tokens, mean run, outcomes (merged/fixed/partial/discarded)")
 		keys := make([]kindKey, 0, len(m.Sizes))
 		for k := range m.Sizes {
 			keys = append(keys, k)
@@ -96,7 +122,11 @@ func (a *app) cmdLearn() error {
 				}
 				tally = strings.Join(parts, "/")
 			}
-			a.printf("  %s:%s %5.0fk   %s\n", k.model, padTo(k.kind, 12), m.Sizes[k]/1e3, tally)
+			run := "   -"
+			if h, ok := m.Runs[k]; ok {
+				run = fmt.Sprintf("%3.0fm", h*60)
+			}
+			a.printf("  %s:%s %5.0fk  %s   %s\n", k.model, padTo(k.kind, 12), m.Sizes[k]/1e3, run, tally)
 		}
 	}
 	return nil
@@ -159,24 +189,31 @@ func (a *app) cmdPlan(p *parsed) error {
 	target := p.float("target", pc.target)
 	cost := map[string]float64{"week": 0, "five": 0}
 	count := 0.0
+	srcs := map[string]bool{}
+	longest, sum := 0.0, 0.0 // hours: the longest typical run asked for, and all of them
 	for _, w := range wants {
-		size := override[w.model]
-		if size == 0 {
-			size = m.sizeOf(w.model, w.kind)
+		five, week, src := m.cost(w.model, w.kind)
+		if size := override[w.model]; size != 0 {
+			five, week, src = size/1e6*m.Rates["five"][w.model], size/1e6*m.Rates["week"][w.model], "tokens"
 		}
-		for _, win := range []string{"week", "five"} {
-			cost[win] += w.n * size / 1e6 * m.Rates[win][w.model]
-		}
+		srcs[src] = true
+		cost["five"] += w.n * five
+		cost["week"] += w.n * week
 		count += w.n
+		longest = max(longest, m.runOf(w.model, w.kind))
+		sum += w.n * m.runOf(w.model, w.kind)
 	}
 	// The main session (and anything else) keeps spending while the agents run: a parallel
-	// batch lasts about one agent's run, a serial one the sum.
-	hoursRunning := m.RunHours
+	// batch lasts about its longest run, a serial one the sum.
+	hoursRunning := longest
 	if p.flag("serial") {
-		hoursRunning *= count
+		hoursRunning = sum
+	}
+	if count == 0 {
+		hoursRunning = 0
 	}
 	for _, win := range []string{"week", "five"} {
-		cost[win] += m.Baseline[win] * hoursRunning
+		cost[win] += m.base(win) * hoursRunning
 	}
 	now := s.T
 	// The agents already running keep spending too: what's left is what they leave.
@@ -212,8 +249,18 @@ func (a *app) cmdPlan(p *parsed) error {
 		}
 		items[i] = fmt.Sprintf("%s%s×%.6g", w.model, k, w.n)
 	}
-	a.printf("to run  %s  ≈ %.1f pts of the week, %.0f pts of a 5h window (incl. ~%.1f h of the main session alongside)\n",
-		strings.Join(items, ", "), cost["week"], cost["five"], hoursRunning)
+	how := "priced from the meter: 5h points per agent-hour × the mean run of each model and kind"
+	switch {
+	case srcs["meter"] && srcs["tokens"]:
+		how = "priced from the meter where a model has the evidence, else from tokens"
+	case srcs["tokens"]:
+		how = "priced from tokens: the meter hasn't seen enough of these models yet"
+	}
+	a.printf("to run  %s  ≈ %.1f pts of the week, %.0f pts of a 5h window (incl. ~%.1f h of the main session alongside)\n        %s\n",
+		strings.Join(items, ", "), cost["week"], cost["five"], hoursRunning, how)
+	if line := m.Load.warnLoad(nGoing, count, now); line != "" {
+		a.println(line)
+	}
 	if cost["week"] > weekLeft {
 		a.printf("week    short by %.1f pts: move agents down a model (opus→sonnet→haiku) first, then drop the least valuable items.\n", cost["week"]-weekLeft)
 	} else {
@@ -459,6 +506,9 @@ func (a *app) handOut(dry bool) error {
 	for _, q := range waiting {
 		ids = append(ids, q.ID)
 	}
+	if len(waiting) > 0 {
+		a.println("Handing out empties the queue: `claude-quota queue add` again whatever you don't start now.")
+	}
 	for _, id := range ids {
 		if err := a.appendEntry(map[string]any{"t": a.time(), "kind": "resume", "id": id}); err != nil {
 			return err
@@ -541,7 +591,8 @@ func (a *app) redeemNow(r Entry, open *Reset) {
 	a.printf("the week is spent (%s) and limit reset %s is open: have it redeemed in Settings > Usage (web or desktop app), then run `claude-quota wait` in the background again. It hands out the work once the week is refilled.\n", atClock(r.T), open.ID)
 }
 
-// wake shows the windows and hands out the work.
+// wake shows the windows, the retrospective of the window that just closed, and hands out the
+// work.
 func (a *app) wake(n Entry) error {
 	log, err := a.entries()
 	if err != nil {
@@ -551,6 +602,12 @@ func (a *app) wake(n Entry) error {
 		return err
 	}
 	a.println("")
+	if ends := closedWindows(log, a.time()); len(ends) > 0 {
+		for _, l := range a.retro(log, ends[len(ends)-1]) {
+			a.println(l)
+		}
+		a.println("")
+	}
 	return a.handOut(false)
 }
 
@@ -764,7 +821,13 @@ func (a *app) cmdLog(p *parsed) error {
 		when := at(e.T).Format("01-02 15:04")
 		switch e.Kind {
 		case "snap":
-			a.printf("%s  snap   5h %3.0f%%  week %3.0f%%\n", when, e.Five, e.Week)
+			line := fmt.Sprintf("%s  snap   5h %3.0f%%  week %3.0f%%", when, e.Five, e.Week)
+			if e.Load != nil && e.Ncpu != nil {
+				line += fmt.Sprintf("  load %.1f/%.0f", *e.Load, *e.Ncpu)
+			}
+			a.println(line)
+		case "note":
+			a.printf("%s  note   %s\n", when, str(e.Note))
 		case "start":
 			a.printf("%s  start  %s  %s:%s  %s\n", when, e.ID, e.Model, e.task(), e.Label)
 		case "reset":
@@ -780,7 +843,11 @@ func (a *app) cmdLog(p *parsed) error {
 		case "queue":
 			a.printf("%s  queue  %s  %s:%s  %s\n", when, e.ID, e.Model, e.task(), e.Label)
 		case "resume", "drop":
-			a.printf("%s  %-6s %s\n", when, e.Kind, e.ID)
+			line := fmt.Sprintf("%s  %-6s %s", when, e.Kind, e.ID)
+			if n := str(e.Note); n != "" {
+				line += "  " + n
+			}
+			a.println(line)
 		case "sprint":
 			a.printf("%s  sprint until %s\n", when, at(e.Expires).Format("01-02 15:04"))
 		default:
@@ -791,5 +858,124 @@ func (a *app) cmdLog(p *parsed) error {
 			a.printf("%s  end    %s  %.0fk  %s\n", when, e.ID, tok/1e3, str(e.Outcome))
 		}
 	}
+	return nil
+}
+
+// cmdResume logs one agent resumed: one suspended, one the limit stopped (logged suspended from
+// the reading that caught it), or one that finished and was sent back to work.
+func (a *app) cmdResume(id string, note *string) error {
+	log, err := a.entries()
+	if err != nil {
+		return err
+	}
+	ag := agents(log).m[id]
+	if ag == nil {
+		return die("no agent %s; `claude-quota status` lists the open ones", pyRepr(id))
+	}
+	after := ""
+	switch {
+	case suspended(ag):
+	case ag.End == 0:
+		t, why, ok := stoppedAt(ag, snapshots(log))
+		if !ok {
+			return die("%s is running: nothing to resume", id)
+		}
+		if err := a.appendEntry(map[string]any{"t": t, "kind": "suspend", "id": id, "ref": nil, "note": "stopped by " + why}); err != nil {
+			return err
+		}
+	default:
+		after = "; it runs again until its next `claude-quota end`, whose tokens add to its first run's"
+	}
+	if err := a.appendEntry(map[string]any{"t": a.time(), "kind": "resume", "id": id, "note": nullable(note)}); err != nil {
+		return err
+	}
+	a.printf("%s %s: resume %d%s\n", id, ag.Label, ag.Resumes+1, after)
+	return nil
+}
+
+func (a *app) cmdNote(p *parsed) error {
+	text := strings.TrimSpace(strings.Join(p.vals["text"], " "))
+	if text == "" {
+		return die("a note needs some text")
+	}
+	return a.appendEntry(map[string]any{"t": a.time(), "kind": "note", "note": text})
+}
+
+// closedWindows: the ends of the windows closed by now, oldest first.
+func closedWindows(log []Entry, now float64) []float64 {
+	var out []float64
+	for _, e := range windowEnds(log) {
+		if e <= now {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func (a *app) cmdRetro(p *parsed) error {
+	log, err := a.entries()
+	if err != nil {
+		return err
+	}
+	now := a.time()
+	var ends []float64
+	switch w := p.str("when"); {
+	case w != nil:
+		t, err := deadline(*w)
+		if err != nil {
+			return err
+		}
+		end, ok := windowAt(log, t)
+		if !ok {
+			return die("no 5h window with readings at or before %s", *w)
+		}
+		ends = []float64{end}
+	default:
+		n := 1
+		if v := p.str("n"); v != nil {
+			n, _ = strconv.Atoi(strings.TrimSpace(*v))
+		}
+		ends = closedWindows(log, now)
+		if len(ends) > n {
+			ends = ends[len(ends)-max(n, 1):]
+		}
+	}
+	if len(ends) == 0 {
+		a.println("no closed 5h window with readings yet")
+		return nil
+	}
+	for i, e := range ends {
+		if i > 0 {
+			a.println("")
+		}
+		lines := a.retro(log, e)
+		if e > now {
+			lines[0] += " (still open)"
+		}
+		for _, l := range lines {
+			a.println(l)
+		}
+	}
+	return nil
+}
+
+func (a *app) cmdReview(p *parsed) error {
+	log, err := a.entries()
+	if err != nil {
+		return err
+	}
+	n := 6
+	if v := p.str("n"); v != nil {
+		n, _ = strconv.Atoi(strings.TrimSpace(*v))
+	}
+	out := ""
+	if o := p.str("out"); o != nil {
+		out = *o
+	}
+	path, err := a.review(log, max(n, 1), out)
+	if err != nil {
+		return err
+	}
+	a.println(path)
 	return nil
 }

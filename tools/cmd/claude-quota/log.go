@@ -90,6 +90,10 @@ type Entry struct {
 	FiveReset *float64 `json:"five_reset"`
 	WeekReset *float64 `json:"week_reset"`
 	Scoped    Scoped   `json:"scoped"`
+	Load      *float64 `json:"load"`  // snap: the 1-minute load average, when sampled
+	Ncpu      *float64 `json:"ncpu"`  // snap: the machine's cores
+	Procs     []string `json:"procs"` // snap: refs of running agents with a live process; nil if not sampled
+	Est       *float64 `json:"est"`   // start: 5h points the agent was priced at
 }
 
 // str is a nullable string as Python's `x or ""` reads it.
@@ -234,6 +238,8 @@ type Agent struct {
 	Paused       []pause
 	AgentRef     string
 	AgentNote    *string
+	Resumes      int      // times it was resumed: from a pause, a limit, or after it ended
+	prevTokens   *float64 // tokens of its earlier runs, when resumed after it ended
 }
 
 func agents(log []Entry) *ordered[*Agent] {
@@ -249,7 +255,12 @@ func agents(log []Entry) *ordered[*Agent] {
 		}
 		switch e.Kind {
 		case "end":
-			a.End, a.AgentTokens, a.AgentOutcome = e.T, e.Tokens, e.Outcome
+			tok := e.Tokens
+			if a.End == 0 && a.prevTokens != nil && tok != nil { // a resumed run adds its tokens
+				v := *a.prevTokens + *tok
+				tok = &v
+			}
+			a.End, a.AgentTokens, a.AgentOutcome = e.T, tok, e.Outcome
 		case "suspend":
 			a.Paused = append(a.Paused, pause{from: e.T, open: true})
 			if r := str(e.Ref); r != "" {
@@ -257,8 +268,12 @@ func agents(log []Entry) *ordered[*Agent] {
 			}
 			a.AgentNote = e.Note
 		case "resume":
+			a.Resumes++
 			if n := len(a.Paused); n > 0 && a.Paused[n-1].open {
 				a.Paused[n-1].to, a.Paused[n-1].open = e.T, false
+			} else if a.End != 0 && e.T > a.End { // resumed after it ended (to merge, to fix): it runs again
+				a.Paused = append(a.Paused, pause{from: a.End, to: e.T})
+				a.prevTokens, a.End = a.AgentTokens, 0
 			}
 		}
 	}

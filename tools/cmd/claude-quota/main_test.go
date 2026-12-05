@@ -570,7 +570,8 @@ func TestLearnPrintsFittedRates(t *testing.T) {
 		"1 finished agents. % of each window per Mtok (week from the 5h rates × the week/5h ratio; priors weigh 2.0 Mtok):\n",
 		"  haiku   week",
 		"typical agent 3600k   (logged 3.6 Mtok)",
-		"by model and kind: median tokens, outcomes (merged/fixed/partial/discarded)\n  opus:implement     3600k   1/0/0/0\n",
+		"by model and kind: median tokens, mean run, outcomes (merged/fixed/partial/discarded)\n  opus:implement     3600k     -   1/0/0/0\n",
+		"meter: 5h points per agent-hour, from 7 intervals between readings",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("learn output lacks %q:\n%s", want, out)
@@ -930,7 +931,7 @@ func TestUsageErrorsExit2OnStderr(t *testing.T) {
 	}{
 		{[]string{"start"}, "usage: claude-quota start [-h] [--kind KIND] [--ref REF] label model\nclaude-quota start: error: the following arguments are required: label, model\n"},
 		{[]string{"start", "a", "b", "c"}, topUsage + "claude-quota: error: unrecognized arguments: c\n"},
-		{[]string{"bogus"}, topUsage + "claude-quota: error: invalid choice: 'bogus' (choose from 'status', 'start', 'end', 'plan', 'learn', 'guard', 'watch', 'suspend', 'queue', 'wait', 'resume', 'reset', 'sprint', 'log')\n"},
+		{[]string{"bogus"}, topUsage + "claude-quota: error: invalid choice: 'bogus' (choose from 'status', 'start', 'end', 'plan', 'learn', 'guard', 'watch', 'suspend', 'queue', 'wait', 'resume', 'reset', 'sprint', 'log', 'note', 'retro', 'review')\n"},
 		{[]string{"status", "--bad"}, topUsage + "claude-quota: error: unrecognized arguments: --bad\n"},
 		{[]string{"log", "-n", "x"}, "usage: claude-quota log [-h] [-n N]\nclaude-quota log: error: argument -n: invalid int value: 'x'\n"},
 		{[]string{"log", "-n"}, "usage: claude-quota log [-h] [-n N]\nclaude-quota log: error: argument -n: expected one argument\n"},

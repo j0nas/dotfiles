@@ -183,6 +183,14 @@ type Model struct {
 	RunHours  float64
 	Agents    int
 	Evidence  map[string]float64
+	// from the meter
+	Meter      *Meter
+	ivs        []interval
+	Runs       map[kindKey]float64 // mean run in hours by model and kind (minRuns or more)
+	ModelRun   map[string]float64  // by model
+	MeanRun    float64             // over every finished agent
+	ResumesPer map[string]float64  // resumes per finished agent, by model
+	Load       *LoadFit
 }
 
 func learn(log []Entry) *Model {
@@ -291,7 +299,49 @@ func learn(log []Entry) *Model {
 		m.RunHours = median(runs)
 	}
 	m.Agents = len(ended)
+	m.ivs = intervals(log)
+	m.Meter = fitMeter(m.ivs)
+	m.Load = fitLoad(log, m.ivs, m.Meter)
+	byKind, byMod := map[kindKey][]float64{}, map[string][]float64{}
+	resumes, done := map[string]float64{}, map[string]float64{}
+	var every []float64
+	for _, ag := range agents(log).values() {
+		if ag.End == 0 || modelIndex(ag.Model) < 0 {
+			continue
+		}
+		h := active(ag, ag.T, ag.End) / 3600
+		k := kindKey{ag.Model, ag.task()}
+		byKind[k] = append(byKind[k], h)
+		byMod[ag.Model] = append(byMod[ag.Model], h)
+		every = append(every, h)
+		resumes[ag.Model] += float64(ag.Resumes)
+		done[ag.Model]++
+	}
+	m.Runs, m.ModelRun, m.ResumesPer = map[kindKey]float64{}, map[string]float64{}, map[string]float64{}
+	for k, v := range byKind {
+		if len(v) >= minRuns {
+			m.Runs[k] = mean(v)
+		}
+	}
+	for k, v := range byMod {
+		if len(v) >= minRuns {
+			m.ModelRun[k] = mean(v)
+		}
+		m.ResumesPer[k] = resumes[k] / done[k]
+	}
+	m.MeanRun = 0.5
+	if len(every) > 0 {
+		m.MeanRun = mean(every)
+	}
 	return m
+}
+
+func mean(v []float64) float64 {
+	s := 0.0
+	for _, x := range v {
+		s += x
+	}
+	return s / float64(len(v))
 }
 
 func (m *Model) sizeOf(model, kind string) float64 {
@@ -318,6 +368,14 @@ func (m *Model) inFlight(log []Entry, now float64) (map[string]float64, int) {
 	cost := map[string]float64{"week": 0, "five": 0}
 	going := running(log)
 	for _, a := range going {
+		if m.useMeter(a.Model) {
+			run := m.runOf(a.Model, taskOf(a))
+			five, week, _ := m.cost(a.Model, taskOf(a))
+			left := max(0.25, 1-active(a, a.T, now)/3600/max(run, 0.05))
+			cost["five"] += five * left
+			cost["week"] += week * left
+			continue
+		}
 		had := active(a, a.T, now) / 3600 / max(m.RunHours, 0.1)
 		left := m.sizeOf(a.Model, taskOf(a)) * max(0.25, 1-had)
 		for _, w := range []string{"week", "five"} {
@@ -357,8 +415,12 @@ func (m *Model) burn(log []Entry, s Entry) (float64, string) {
 	if len(recent) > 0 && s.T-recent[0].T >= 300 {
 		seen, haveSeen = max(0, s.Five-recent[0].Five)/((s.T-recent[0].T)/3600), true
 	}
-	modelled := m.Baseline["five"]
+	modelled := m.base("five")
 	for _, a := range running(log) {
+		if m.useMeter(a.Model) {
+			modelled += m.Meter.Rate[a.Model]
+			continue
+		}
 		perHour := m.sizeOf(a.Model, taskOf(a)) / max(m.RunHours, 0.1)
 		modelled += perHour / 1e6 * m.Rates["five"][a.Model]
 	}
