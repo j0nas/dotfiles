@@ -34,24 +34,3 @@ mise upgrade -y
 # own pin still needs stay.
 echo "==> Pruning unused versions..."
 mise prune -y
-
-# Third-party Claude Code skills (~/.agents/skills, via the skills CLI, symlinked
-# into ~/.claude/skills): the agent-browser stub and Matt Pocock's grill-me
-# (/grill-me, a user-only wrapper that hands off to `grilling`, so both are
-# needed). `add` (re)registers each and repairs a stub the lock file lost track
-# of; `update -g` refreshes the rest. Not worth failing the converge over a
-# network blip, hence the `|| echo`.
-#
-# The skills CLI draws spinners and summary boxes even without a TTY, and `add`
-# reports a PromptScript failure on every run (that agent has no global scope,
-# but the exit code stays 0), so `add` only prints when it fails. `update` is
-# already short. pnpm --silent drops pnpm's own progress lines.
-skills() { mise exec -- pnpm --silent dlx skills "$@"; }
-quietly() {
-  local out
-  out=$("$@" 2>&1) || { printf '%s\n' "$out"; return 1; }
-}
-echo "==> Refreshing third-party Claude Code skills..."
-{ quietly skills add vercel-labs/agent-browser -g -y &&
-  quietly skills add mattpocock/skills --skill grill-me --skill grilling -g -y &&
-  skills update -g; } || echo "==> skills refresh failed; continuing"
