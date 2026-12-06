@@ -70,6 +70,7 @@ type project struct {
 	Hidden    bool              `json:"hidden,omitempty"`
 	Pinned    bool              `json:"pinned,omitempty"`
 	Updated   string            `json:"updated,omitempty"`
+	Comments  []*comment        `json:"comments,omitempty"`
 
 	extra map[string]json.RawMessage
 }
@@ -220,6 +221,9 @@ func loadRegistry(path string) (*registry, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	r.Projects = slices.DeleteFunc(r.Projects, func(p *project) bool { return p == nil })
+	for _, p := range r.Projects {
+		p.Comments = slices.DeleteFunc(p.Comments, func(c *comment) bool { return c == nil })
+	}
 	return &r, nil
 }
 
@@ -255,7 +259,8 @@ var patchable = []string{"name", "status", "summary", "left_off", "next", "block
 
 // readOnlyKeys may appear in a patch (a client sending back a whole project) and
 // are ignored.
-var readOnlyKeys = []string{"updated", "untriaged", "facts", "warnings"}
+// Comments change through POST /api/comments and the comment commands.
+var readOnlyKeys = []string{"updated", "untriaged", "facts", "warnings", "comments"}
 
 // applyPatch sets the curated fields in patch on p. A null value clears a field.
 func applyPatch(p *project, patch map[string]json.RawMessage) error {
@@ -442,6 +447,7 @@ func validateRegistry(r *registry, folders map[string]bool) (errs, warns []strin
 			}
 		}
 	}
+	errs = append(errs, validateComments(r)...)
 	return errs, warns
 }
 

@@ -70,6 +70,7 @@ type card struct {
 	Pinned    bool              `json:"pinned"`
 	Updated   string            `json:"updated"`
 	Untriaged bool              `json:"untriaged"`
+	Comments  []*comment        `json:"comments"`
 	Facts     facts             `json:"facts"`
 	Warnings  []string          `json:"warnings"`
 }
@@ -247,6 +248,10 @@ func (c *config) makeCard(id string, p *project, notes map[string]string) *card 
 		cd.OpenLoops, cd.Tags, cd.Related = p.OpenLoops, p.Tags, p.Related
 		cd.Links = maps(p.Links)
 		cd.Hidden, cd.Pinned, cd.Updated = p.Hidden, p.Pinned, p.Updated
+		cd.Comments = p.Comments
+	}
+	if cd.Comments == nil {
+		cd.Comments = []*comment{}
 	}
 	cd.OpenLoops, cd.Tags, cd.Related = nonNil(cd.OpenLoops), nonNil(cd.Tags), nonNil(cd.Related)
 	if cd.Links == nil {

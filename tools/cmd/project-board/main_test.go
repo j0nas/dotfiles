@@ -980,3 +980,165 @@ func TestNextStepPrefersRegistry(t *testing.T) {
 		t.Errorf("no next anywhere, got %q", got)
 	}
 }
+
+func TestCommentCommands(t *testing.T) {
+	f := newFixture(t)
+	dir := f.project("code/tool", nil)
+	f.project("home/shed", nil)
+	f.registry(`{"version": 1, "projects": [{"id": "code/tool", "name": "tool", "status": "idea", "updated": "2026-11-01"}]}`)
+
+	if out := f.mustRun(f.root, "comments"); !strings.Contains(out, "No open comments") {
+		t.Errorf("empty queue:\n%s", out)
+	}
+	f.mustRun(dir, "comment", "Is this still wanted?\nCheck the README.")
+	f.mustRun(f.root, "comment", "home/shed", "File it under ideas")
+	reg := mustLoad(t, f)
+	p := reg.find("code/tool")
+	if len(p.Comments) != 1 || p.Comments[0].Status != "open" || len(p.Comments[0].ID) != 6 || p.Comments[0].Created == "" {
+		t.Fatalf("after comment: %+v", p.Comments)
+	}
+	if p.Updated != "2026-11-01" {
+		t.Errorf("a comment bumped updated to %s", p.Updated)
+	}
+	if s := reg.find("home/shed"); s == nil || s.Status != "paused" || len(s.Comments) != 1 {
+		t.Errorf("comment on a folder without an entry: %+v", s)
+	}
+	id := p.Comments[0].ID
+
+	out := f.mustRun(f.root, "comments")
+	for _, want := range []string{"tool (code/tool)  idea", id + "  ", "> Is this still wanted?", "> Check the README.", "2 open comments on 2 projects"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("comments lacks %q:\n%s", want, out)
+		}
+	}
+	if out := f.mustRun(f.root, "list"); !strings.Contains(out, "1 open comment") {
+		t.Errorf("list doesn't count the comment:\n%s", out)
+	}
+
+	f.mustRun(f.root, "reply", id[:4], "Which README, the repo's or the docs folder's?")
+	if c := mustLoad(t, f).find("code/tool").Comments[0]; c.Status != "open" || len(c.Replies) != 1 || c.Replies[0].From != fromAgent {
+		t.Errorf("after reply: %+v", c)
+	}
+	f.mustRun(f.root, "resolve", id, "Marked it dropped and said why in the README.")
+	if c := mustLoad(t, f).find("code/tool").Comments[0]; c.Status != "resolved" || len(c.Replies) != 2 {
+		t.Errorf("after resolve: %+v", c)
+	}
+	if out := f.mustRun(f.root, "comments"); strings.Contains(out, id) {
+		t.Errorf("a resolved comment is still queued:\n%s", out)
+	}
+	out = f.mustRun(f.root, "comments", "--all", "--json")
+	var entries []struct {
+		Project  string     `json:"project"`
+		Path     string     `json:"path"`
+		Comments []*comment `json:"comments"`
+	}
+	if err := json.Unmarshal([]byte(out), &entries); err != nil || len(entries) != 2 || entries[0].Path != dir {
+		t.Errorf("comments --all --json = %v %s", err, out)
+	}
+	if out := f.mustRun(f.root, "show", "code/tool"); !strings.Contains(out, "comments:") || !strings.Contains(out, "Claude, ") {
+		t.Errorf("show lacks the comment:\n%s", out)
+	}
+	f.mustRun(f.root, "reopen", id)
+	if c := mustLoad(t, f).find("code/tool").Comments[0]; c.Status != "open" {
+		t.Errorf("after reopen: %+v", c)
+	}
+
+	for _, args := range [][]string{
+		{"dismiss", id},                // dismiss needs the reason
+		{"reply", id},                  // reply needs text
+		{"resolve", "zzzzzz"},          // no such comment
+		{"resolve", id[:2]},            // too short to be a prefix
+		{"comment", "code/tool", "  "}, // empty
+		{"comment", "nowhere/x", "hi"},
+	} {
+		if _, _, code := f.run(f.root, args...); code == 0 {
+			t.Errorf("%v succeeded", args)
+		}
+	}
+	if out, _, code := f.run(f.root, "validate"); code != 0 {
+		t.Errorf("validate after the comment commands:\n%s", out)
+	}
+}
+
+func TestValidateComments(t *testing.T) {
+	f := newFixture(t)
+	f.project("code/a", nil)
+	f.project("code/b", nil)
+	f.registry(`{"version": 1, "projects": [
+		{"id": "code/a", "name": "a", "status": "idea", "next": "x", "comments": [{"id": "abc123", "text": "one", "status": "open"}, {"id": "def456", "text": "", "status": "later"}]},
+		{"id": "code/b", "name": "b", "status": "idea", "comments": [{"id": "abc123", "text": "two", "status": "resolved"}]}
+	]}`)
+	out, _, code := f.run(f.root, "validate")
+	if code == 0 {
+		t.Error("validate passed broken comments")
+	}
+	for _, want := range []string{"id abc123 is also on code/a", "comments[1]: no text", `unknown status "later"`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("validate lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestCommentsHTTP(t *testing.T) {
+	f := newFixture(t)
+	f.project("code/a", nil)
+	f.registry(`{"version": 1, "projects": [{"id": "code/a", "name": "A", "status": "idea"}]}`)
+	a, _, _ := f.app(f.root)
+	srv := newServer(a, 7777)
+	post := func(target, body string) (int, map[string]any) {
+		t.Helper()
+		req := httptest.NewRequest("POST", target, strings.NewReader(body))
+		req.Host = "127.0.0.1:7777"
+		req.Header.Set("Origin", "http://127.0.0.1:7777")
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		var m map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &m); err != nil {
+			t.Fatalf("POST %s: bad JSON %q", target, rec.Body.String())
+		}
+		return rec.Code, m
+	}
+	comments := func(m map[string]any) []any { c, _ := m["comments"].([]any); return c }
+
+	code, m := post("/api/comments?id=code/a", `{"op": "add", "text": "Split this into two cards"}`)
+	if code != 200 || len(comments(m)) != 1 || m["facts"] == nil {
+		t.Fatalf("add = %d %v", code, m)
+	}
+	id := comments(m)[0].(map[string]any)["id"].(string)
+	if p := mustLoad(t, f).find("code/a"); p.Updated != "" {
+		t.Errorf("a comment set updated: %q", p.Updated)
+	}
+
+	// Claude resolves it from the CLI; the owner's follow-up from the board reopens it.
+	f.mustRun(f.root, "resolve", id, "Done")
+	code, m = post("/api/comments?id=code/a", `{"op": "reply", "comment": "`+id+`", "text": "Also move the photos"}`)
+	c := comments(m)[0].(map[string]any)
+	if code != 200 || c["status"] != "open" || len(c["replies"].([]any)) != 2 || c["replies"].([]any)[1].(map[string]any)["from"] != fromOwner {
+		t.Errorf("owner reply = %d %v", code, m)
+	}
+
+	for _, tc := range []struct{ name, target, body string }{
+		{"resolve is the agent's", "/api/comments?id=code/a", `{"op": "resolve", "comment": "` + id + `"}`},
+		{"unknown comment", "/api/comments?id=code/a", `{"op": "reply", "comment": "000000", "text": "x"}`},
+		{"empty add", "/api/comments?id=code/a", `{"op": "add", "text": " "}`},
+		{"not JSON", "/api/comments?id=code/a", `op=add`},
+		{"no id", "/api/comments", `{"op": "add", "text": "x"}`},
+	} {
+		if code, m := post(tc.target, tc.body); code != 400 || m["error"] == nil {
+			t.Errorf("%s: %d %v", tc.name, code, m)
+		}
+	}
+	if code, _ := post("/api/comments?id=code/zzz", `{"op": "add", "text": "x"}`); code != 404 {
+		t.Errorf("unknown project = %d", code)
+	}
+
+	code, m = post("/api/comments?id=code/a", `{"op": "delete", "comment": "`+id+`"}`)
+	if code != 200 || len(comments(m)) != 0 {
+		t.Errorf("delete = %d %v", code, m)
+	}
+	// A whole card sent back to /api/project, comments and all, still saves.
+	code, m = post("/api/project?id=code/a", `{"next": "go", "comments": [{"id": "x"}]}`)
+	if code != 200 || m["next"] != "go" || len(comments(m)) != 0 {
+		t.Errorf("POST /api/project with comments = %d %v", code, m)
+	}
+}

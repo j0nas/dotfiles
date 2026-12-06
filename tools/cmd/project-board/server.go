@@ -57,6 +57,7 @@ func newServer(a *app, port int) *server {
 	s.mux.HandleFunc("GET /{$}", s.page)
 	s.mux.HandleFunc("GET /api/board", s.board)
 	s.mux.HandleFunc("POST /api/project", s.project)
+	s.mux.HandleFunc("POST /api/comments", s.comments)
 	return s
 }
 
@@ -116,11 +117,56 @@ func (s *server) project(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := s.a.config()
-	status, err := s.update(c, id, patch)
+	status, err := s.update(c, id, func(_ *registry, p *project) error {
+		if err := applyPatch(p, patch); err != nil {
+			return err
+		}
+		p.Updated = c.now.Format("2006-01-02")
+		return nil
+	})
 	if err != nil {
 		writeError(w, status, err.Error())
 		return
 	}
+	s.writeCard(w, c, id)
+}
+
+// comments makes one change to a project's comments as the owner:
+// {"op": "add", "text": …}, or {"op": "reply"|"reopen"|"delete", "comment": id,
+// "text": …}. It answers with the project as /api/board shows it.
+func (s *server) comments(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "missing ?id=")
+		return
+	}
+	var req struct {
+		Op      string `json:"op"`
+		Comment string `json:"comment"`
+		Text    string `json:"text"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	if err := dec.Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, `the body must be {"op": …, "comment": …, "text": …}`)
+		return
+	}
+	if !slices.Contains(ownerOps, req.Op) {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("op %q: the board can %s", req.Op, strings.Join(ownerOps, ", ")))
+		return
+	}
+	c := s.a.config()
+	status, err := s.update(c, id, func(reg *registry, p *project) error {
+		_, err := applyComment(reg, p, req.Op, req.Comment, req.Text, fromOwner, c.now)
+		return err
+	})
+	if err != nil {
+		writeError(w, status, err.Error())
+		return
+	}
+	s.writeCard(w, c, id)
+}
+
+func (s *server) writeCard(w http.ResponseWriter, c *config, id string) {
 	b, err := c.buildBoard(id)
 	if err != nil || len(b.Projects) == 0 {
 		writeError(w, http.StatusInternalServerError, fmt.Sprintf("saved, but rescanning %s failed: %v", id, err))
@@ -129,7 +175,9 @@ func (s *server) project(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, b.Projects[0])
 }
 
-func (s *server) update(c *config, id string, patch map[string]json.RawMessage) (int, error) {
+// update loads the registry, finds or makes id's entry, lets change edit it
+// (a change error is the client's: 400) and saves.
+func (s *server) update(c *config, id string, change func(*registry, *project) error) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	reg, err := loadRegistry(c.registry)
@@ -150,10 +198,9 @@ func (s *server) update(c *config, id string, patch map[string]json.RawMessage) 
 		p = &project{ID: id, Name: id[strings.LastIndex(id, "/")+1:], Status: "paused"}
 		reg.Projects = append(reg.Projects, p)
 	}
-	if err := applyPatch(p, patch); err != nil {
+	if err := change(reg, p); err != nil {
 		return http.StatusBadRequest, err
 	}
-	p.Updated = c.now.Format("2006-01-02")
 	if err := reg.save(c.registry); err != nil {
 		return http.StatusInternalServerError, err
 	}

@@ -6,9 +6,10 @@
 //
 // The curated part lives in <root>/projects.json, the registry, which people
 // and Claude edit (by hand, with `project-board set`, or from the board in the
-// browser). Scanned facts are never stored. `serve` runs the board on
-// localhost from the embedded board.html; `html` writes a read-only snapshot
-// of it with the data inlined.
+// browser). Cards also carry comments, left on the board for Claude and
+// answered from the CLI (comments.go). Scanned facts are never stored. `serve`
+// runs the board on localhost from the embedded board.html; `html` writes a
+// read-only snapshot of it with the data inlined.
 package main
 
 import (
@@ -56,6 +57,28 @@ tasks are scanned fresh every time.
                          write the static snapshot (default <root>/board.html)
   project-board validate check projects.json: parse, unique ids, known statuses,
                          ids that match no folder, field lengths
+
+Comments are notes left on a card for Claude, queued until a pass over the
+board deals with them (the project-board skill, "process the board"):
+
+  project-board comments [--all] [--json]
+                         the queue: open comments by project, each with its id
+                         and the replies so far; --all adds resolved and
+                         dismissed ones
+  project-board comment [ID|PATH] TEXT
+                         queue a comment, as the board's comment box does
+  project-board resolve COMMENT [TEXT]
+                         done; TEXT is the reply saying what changed
+  project-board dismiss COMMENT TEXT
+                         won't do; TEXT says why
+  project-board reply COMMENT TEXT
+                         answer and leave it open, e.g. with a question
+  project-board reopen COMMENT [TEXT]
+                         put it back in the queue
+
+COMMENT is a comment's id or a unique start of it (3+ characters). The board
+writes replies as the owner, the CLI as Claude; the owner's reply to a closed
+comment reopens it.
 
 A registry links.vault of "Note.md#Heading" takes the note's open tasks from
 that section only, for a vault note several projects share.
@@ -121,6 +144,12 @@ func (a *app) run(args []string) int {
 			err = a.html(args)
 		case "validate":
 			err = a.validate(args)
+		case "comments":
+			err = a.comments(args)
+		case "comment":
+			err = a.comment(args)
+		case "reply", "resolve", "dismiss", "reopen":
+			err = a.answer(cmd, args)
 		case "help":
 			fmt.Fprint(a.stdout, usage)
 		default:
@@ -379,7 +408,11 @@ func (a *app) list(args []string) error {
 			if cd.Hidden {
 				line += " (hidden)"
 			}
-			if w := slices.DeleteFunc(slices.Clone(cd.Warnings), func(s string) bool { return s == "untriaged" }); len(w) > 0 {
+			w := slices.DeleteFunc(slices.Clone(cd.Warnings), func(s string) bool { return s == "untriaged" })
+			if n := openCount(cd.Comments); n > 0 {
+				w = append(w, pluralize(n, "open comment"))
+			}
+			if len(w) > 0 {
 				line += "  [" + strings.Join(w, ", ") + "]"
 			}
 			fmt.Fprintln(a.stdout, strings.TrimRight(line, " "))
@@ -527,6 +560,12 @@ func printCard(w io.Writer, cd *card) {
 	}
 	field("related", strings.Join(cd.Related, ", "))
 	field("updated", cd.Updated)
+	if len(cd.Comments) > 0 {
+		fmt.Fprintln(w, "comments:")
+		for _, cm := range cd.Comments {
+			printComment(w, cm, "  ")
+		}
+	}
 	fmt.Fprintln(w)
 
 	field("path", f.Path)

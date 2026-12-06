@@ -147,6 +147,7 @@ svg.i { width: 14px; height: 14px; flex: none; stroke: currentColor; fill: none;
 .attn-group { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; min-width: 0; }
 .attn-label { color: var(--warn); font-weight: 650; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .attn-label.bad { color: var(--bad); }
+.attn-label.acc { color: var(--accent-ink); }
 .attn-label .n { font-weight: 500; font-variant-numeric: tabular-nums; }
 .linkish {
   background: none; border: 0; padding: 0; color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-strong);
@@ -214,6 +215,8 @@ svg.i { width: 14px; height: 14px; flex: none; stroke: currentColor; fill: none;
 .sig .w { color: var(--warn); }
 .sig .b { color: var(--bad); }
 .sig .tagx { color: var(--muted); }
+.sig .q { color: var(--accent-ink); }
+.sig .c { color: var(--accent-ink); font-weight: 650; }
 
 /* Phone first: stacked columns */
 .col { margin-bottom: 14px; background: var(--well); border-radius: 10px; }
@@ -332,6 +335,36 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
 .tag { font-size: 12px; color: var(--ink-2); background: var(--well); border-radius: 5px; padding: 1px 7px; }
 .related { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13.5px; }
 
+/* Comments for Claude: queued on a card until "process the board", answered from the CLI */
+.cmts { display: grid; gap: 8px; margin: 0 0 10px; }
+.cmt { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--bg); }
+.cmt.open { border-color: var(--line-strong); }
+.cmt-meta { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cmt-state { font-weight: 650; font-size: 11.5px; line-height: 18px; padding: 0 7px; border-radius: 9px; border: 1px solid transparent; white-space: nowrap; }
+.cmt-state.open { background: var(--accent-soft); color: var(--accent-ink); }
+.cmt-state.asked { background: var(--warn-bg); color: var(--warn); }
+.cmt-state.resolved { border-color: currentColor; color: var(--ok); }
+.cmt-state.dismissed { border-color: var(--line-strong); color: var(--muted); }
+.cmt-text { margin: 5px 0 0; font-size: 13.5px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cmt-reply { margin: 7px 0 0; padding: 1px 0 1px 10px; border-left: 2px solid var(--line-strong); font-size: 13px; line-height: 1.45; }
+.cmt-reply.agent { border-left-color: var(--accent-ink); }
+.cmt-reply b { font-weight: 650; margin-right: 6px; }
+.cmt-reply .d { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.cmt-reply p { margin: 1px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cmt-actions { display: flex; gap: 2px; justify-content: flex-end; margin: 6px -4px -2px 0; }
+.cmt-actions .btn { height: 26px; font-size: 12.5px; padding: 0 8px; }
+.composer { margin-top: 2px; }
+.cmt .composer { margin-top: 8px; }
+.composer textarea {
+  display: block; width: 100%; min-height: 58px; resize: none; overflow: hidden; padding: 7px 9px;
+  border: 1px solid var(--line-strong); border-radius: 7px; background: var(--card); font-size: 13.5px; line-height: 1.45;
+}
+.composer textarea::placeholder { color: var(--muted); }
+.composer textarea:focus { outline: none; border-color: var(--accent-ink); box-shadow: 0 0 0 3px var(--accent-soft); }
+.composer .row { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.composer .hint { flex: 1; font-size: 12px; color: var(--muted); }
+.composer .btn { height: 28px; font-size: 12.5px; }
+
 .state { padding: 60px 16px; text-align: center; color: var(--muted); max-width: 520px; margin: 0 auto; }
 .state h2 { color: var(--ink); font-size: 16px; margin: 0 0 6px; }
 .state code { font: 12.5px var(--mono); background: var(--well); padding: 1px 5px; border-radius: 4px; }
@@ -433,6 +466,7 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
     link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
     folder: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
     pause: '<path d="M9 6v12M15 6v12"/>',
+    chat: '<path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-4 3.5V16H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/>',
     inbox: '<path d="M4 13l2.5-7h11L20 13v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M4 13h4.5l1 2h5l1-2H20"/>'
   };
   function icon(name) {
@@ -518,7 +552,9 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
     loading: false,
     lastLoad: 0,
     dragId: null,
-    saveChain: {}
+    saveChain: {},
+    drafts: {},
+    replyOpen: null
   };
 
   function statuses() { return (S.data && S.data.statuses && S.data.statuses.length) ? S.data.statuses : DEFAULT_STATUSES; }
@@ -540,6 +576,20 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
   function nextSource(p) { var v = F(p).vault; return p.next ? 'registry' : (v && v.next_action ? 'vault' : ''); }
   function lastTs(p) { var d = parseDate(F(p).last_activity); return d ? d.getTime() : -Infinity; }
 
+  /* queued: open and waiting for Claude. answered: Claude has had its say (closed it, or asked a question). */
+  function commentState(p) {
+    var out = { queued: 0, answered: 0 };
+    (p.comments || []).forEach(function (c) {
+      if (c.status === 'open' && !askedBack(c)) out.queued++;
+      else out.answered++;
+    });
+    return out;
+  }
+  function askedBack(c) {
+    var r = c.replies || [];
+    return c.status === 'open' && r.length > 0 && r[r.length - 1].from === 'agent';
+  }
+
   function sortCards(a, b) {
     if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;
     var d = lastTs(b) - lastTs(a);
@@ -554,7 +604,8 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
   }
   function passesSearch(p) {
     if (!S.q) return true;
-    var hay = [p.name, p.id, p.summary, p.next, effNext(p), p.blocked_on, (p.tags || []).join(' ')].join(' \n ').toLowerCase();
+    var hay = [p.name, p.id, p.summary, p.next, effNext(p), p.blocked_on, (p.tags || []).join(' '),
+      (p.comments || []).map(function (c) { return c.text; }).join(' ')].join(' \n ').toLowerCase();
     return S.q.toLowerCase().split(/\s+/).filter(Boolean).every(function (t) { return hay.indexOf(t) >= 0; });
   }
 
@@ -611,20 +662,8 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
     render();
     renderDrawer(false);
     var run = function () {
-      return fetch('/api/project?id=' + encodeURIComponent(id), {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch)
-      }).then(function (r) {
-        return r.text().then(function (t) {
-          var body = null; try { body = t ? JSON.parse(t) : null; } catch (e) { /* not JSON */ }
-          if (!r.ok) throw new Error((body && body.error) || (t || r.statusText).trim() || ('HTTP ' + r.status));
-          return body;
-        });
-      }).then(function (merged) {
-        var cur = byId(id);
-        if (merged && merged.id && cur) {
-          if (!merged.facts) merged.facts = cur.facts;
-          var list = S.data.projects; list[list.indexOf(cur)] = merged;
-        }
+      return postJSON('/api/project?id=' + encodeURIComponent(id), patch).then(function (merged) {
+        replaceCard(id, merged);
         render(); renderDrawer(false);
         if (onDone) onDone(true);
       }).catch(function (e) {
@@ -632,6 +671,42 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
         if (cur) { var list = S.data.projects; list[list.indexOf(cur)] = before; }
         render(); renderDrawer(true);
         toast('Could not save ' + (before.name || id) + ': ' + e.message, 'error');
+        if (onDone) onDone(false);
+      });
+    };
+    S.saveChain[id] = (S.saveChain[id] || Promise.resolve()).then(run, run);
+  }
+
+  function postJSON(url, body) {
+    return fetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    }).then(function (r) {
+      return r.text().then(function (t) {
+        var data = null; try { data = t ? JSON.parse(t) : null; } catch (e) { /* not JSON */ }
+        if (!r.ok) throw new Error((data && data.error) || (t || r.statusText).trim() || ('HTTP ' + r.status));
+        return data;
+      });
+    });
+  }
+
+  function replaceCard(id, merged) {
+    var cur = byId(id);
+    if (!merged || !merged.id || !cur) return;
+    if (!merged.facts) merged.facts = cur.facts;
+    var list = S.data.projects; list[list.indexOf(cur)] = merged;
+  }
+
+  /* Comments go through the same per-project chain as field saves, so answers arrive in order. Nothing changes
+     locally until the server has it; a failure leaves the drawer as it was. */
+  function sendComment(id, body, onDone) {
+    if (S.mode !== 'live') return;
+    var run = function () {
+      return postJSON('/api/comments?id=' + encodeURIComponent(id), body).then(function (merged) {
+        replaceCard(id, merged);
+        render(); renderDrawer(false);
+        if (onDone) onDone(true);
+      }).catch(function (e) {
+        toast('Could not save the comment: ' + e.message, 'error');
         if (onDone) onDone(false);
       });
     };
@@ -682,6 +757,10 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
   function renderAttention() {
     var vis = projects().filter(passesBase);
     var groups = [
+      { label: 'Claude answered', icon: 'chat', acc: true, items: vis.filter(function (p) { return commentState(p).answered; }).sort(sortCards),
+        n: function (p) { return commentState(p).answered; }, tip: function () { return 'Read the answers, then clear them or reply'; } },
+      { label: 'Queued for Claude', icon: 'chat', acc: true, items: vis.filter(function (p) { return commentState(p).queued; }).sort(sortCards),
+        n: function (p) { return commentState(p).queued; }, tip: function (p) { return plural(commentState(p).queued, 'comment') + ' waiting for the next “process the board”'; } },
       { label: 'Only on this Mac', icon: 'dot', items: vis.filter(function (p) { return has(p, 'uncommitted') || has(p, 'unpushed'); })
           .sort(function (a, b) { return ((F(b).git || {}).dirty || 0) - ((F(a).git || {}).dirty || 0); }),
         n: function (p) { var g = F(p).git || {}; return g.dirty ? g.dirty : (g.ahead ? '↑' + g.ahead : '↑'); },
@@ -700,7 +779,7 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
       var grp = h('div', { class: 'attn-group' });
       var fill = function () {
         grp.textContent = '';
-        grp.append(h('span', { class: 'attn-label' + (g.bad ? ' bad' : '') }, icon(g.icon), g.label, h('span', { class: 'n', text: g.items.length })));
+        grp.append(h('span', { class: 'attn-label' + (g.bad ? ' bad' : '') + (g.acc ? ' acc' : '') }, icon(g.icon), g.label, h('span', { class: 'n', text: g.items.length })));
         g.items.slice(0, expanded ? g.items.length : limit).forEach(function (p) {
           var n = g.n(p);
           grp.append(h('button', { class: 'linkish', type: 'button', title: g.tip(p), onclick: function () { openDrawer(p.id); } },
@@ -814,6 +893,9 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
     if (loops) sig.append(h('span', { title: plural(loops, 'open loop') }, icon('loop'), loops));
     var tasks = ((f.vault || {}).open_tasks || []).length;
     if (tasks) sig.append(h('span', { title: plural(tasks, 'open task') + ' in the vault note' }, icon('task'), tasks));
+    var cs = commentState(p);
+    if (cs.answered) sig.append(h('span', { class: 'c', title: plural(cs.answered, 'comment') + ' answered by Claude' }, icon('chat'), cs.answered + ' answered'));
+    if (cs.queued) sig.append(h('span', { class: 'q', title: plural(cs.queued, 'comment') + ' queued for Claude' }, icon('chat'), cs.queued + ' queued'));
     if (p.hidden) sig.append(h('span', { class: 'tagx', text: 'hidden' }));
     el.append(sig);
 
@@ -1012,6 +1094,9 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
     if (live || p.blocked_on || p.status === 'waiting') sec.append(textField(p, 'blocked_on', 'Waiting on', { placeholder: 'Parts in the mail, a person, a decision' }));
     sec.append(textField(p, 'summary', 'What it is', { placeholder: 'One line: what this project is' }));
     if (sec.childNodes.length) body.append(sec);
+
+    var cms = commentsSection(p);
+    if (cms) body.append(cms);
 
     // Open loops
     var loops = p.open_loops || [];
@@ -1242,6 +1327,111 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
     }
     sec.append(list);
     return sec;
+  }
+
+  var COMMENT_STATE = { open: 'Queued', resolved: 'Done', dismissed: 'Won’t do' };
+
+  function commentsSection(p) {
+    var live = S.mode === 'live';
+    var list = p.comments || [];
+    if (!live && !list.length) return null;
+    var st = commentState(p);
+    var sec = h('div', { class: 'sec' }, h('h3', null, 'Comments for Claude', h('span', { class: 'src', text: st.queued ? st.queued + ' queued' : '' })));
+    if (list.length) {
+      var box = h('div', { class: 'cmts' });
+      list.forEach(function (c) { box.append(commentEl(p, c)); });
+      sec.append(box);
+    }
+    if (live) {
+      sec.append(composer(p, 'new:' + p.id, {
+        placeholder: list.length ? 'Another comment for Claude' : 'What should Claude do with this card? It waits here until you say “process the board”.',
+        label: 'New comment for Claude', button: 'Queue',
+        send: function (text, done) {
+          sendComment(p.id, { op: 'add', text: text }, function (ok) { if (ok) toast('Queued for Claude'); done(ok); });
+        }
+      }));
+    }
+    return sec;
+  }
+
+  function commentEl(p, c) {
+    var live = S.mode === 'live', open = c.status === 'open', asked = askedBack(c);
+    var replies = c.replies || [];
+    var el = h('div', { class: 'cmt' + (open ? ' open' : '') });
+    el.append(h('div', { class: 'cmt-meta' },
+      h('span', { class: 'cmt-state ' + (asked ? 'asked' : c.status), text: asked ? 'Claude asked' : (COMMENT_STATE[c.status] || c.status) }),
+      h('span', { text: fmtDate(c.created, true) })));
+    el.append(h('p', { class: 'cmt-text', text: c.text }));
+    replies.forEach(function (r) {
+      var agent = r.from === 'agent';
+      el.append(h('div', { class: 'cmt-reply ' + (agent ? 'agent' : 'owner') },
+        h('div', null, h('b', null, agent ? 'Claude' : 'You'), h('span', { class: 'd', text: fmtDate(r.at, true) })),
+        h('p', { text: r.text })));
+    });
+    if (!live) return el;
+
+    if (S.replyOpen === c.id) {
+      el.append(composer(p, 'reply:' + c.id, {
+        placeholder: open ? 'Your answer' : 'A follow-up puts it back in the queue', label: 'Reply', button: 'Send', cancel: true,
+        send: function (text, done) {
+          sendComment(p.id, { op: 'reply', comment: c.id, text: text }, function (ok) {
+            if (ok) { S.replyOpen = null; renderDrawer(false); toast(open ? 'Reply queued' : 'Back in the queue'); }
+            done(ok);
+          });
+        }
+      }));
+      return el;
+    }
+    var actions = h('div', { class: 'cmt-actions' });
+    if (replies.length || !open) {
+      actions.append(h('button', { class: 'btn quiet', type: 'button', onclick: function () {
+        S.replyOpen = c.id; renderDrawer(false);
+        var ta = document.querySelector('#drawer [data-field="reply:' + cssEsc(c.id) + '"]'); if (ta) ta.focus();
+      } }, 'Reply'));
+    }
+    if (!open) {
+      actions.append(h('button', { class: 'btn quiet', type: 'button', title: 'Put it back in the queue as it is', onclick: function () {
+        sendComment(p.id, { op: 'reopen', comment: c.id }, function (ok) { if (ok) toast('Back in the queue'); });
+      } }, 'Reopen'));
+    }
+    actions.append(h('button', { class: 'btn quiet', type: 'button', title: open ? 'Remove it from the queue' : 'You’ve read the answer: remove it from the card', onclick: function () {
+      if (open && !window.confirm('Take back this comment? Its text is deleted.')) return;
+      sendComment(p.id, { op: 'delete', comment: c.id }, function (ok) { if (ok) toast(open ? 'Comment taken back' : 'Comment cleared'); });
+    } }, open ? 'Take back' : 'Clear'));
+    el.append(actions);
+    return el;
+  }
+
+  /* A text box whose draft survives the drawer re-rendering. ⌘/Ctrl+Enter sends, Esc leaves it. */
+  function composer(p, key, o) {
+    var ta = h('textarea', { 'data-field': key, rows: '2', placeholder: o.placeholder, 'aria-label': o.label, spellcheck: 'true' });
+    ta.value = S.drafts[key] || '';
+    var btn = h('button', { class: 'btn primary', type: 'button' }, o.button);
+    var submit = function () {
+      var text = ta.value.trim();
+      if (!text) { ta.focus(); return; }
+      delete S.drafts[key];
+      ta.value = ''; btn.disabled = true;
+      o.send(text, function (ok) {
+        if (ok) return;
+        S.drafts[key] = text;
+        var cur = document.querySelector('#drawer [data-field="' + cssEsc(key) + '"]');
+        if (cur && !cur.value) { cur.value = text; autosize(cur); }
+        var b = cur && cur.closest('.composer').querySelector('.btn.primary');
+        if (b) b.disabled = false;
+      });
+    };
+    btn.addEventListener('click', submit);
+    ta.addEventListener('input', function () { S.drafts[key] = ta.value; autosize(ta); });
+    ta.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit(); }
+      if (e.key === 'Escape') { e.stopPropagation(); ta.blur(); }
+    });
+    requestAnimationFrame(function () { autosize(ta); });
+    var row = h('div', { class: 'row' }, h('span', { class: 'hint', text: (/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl') + '+Enter' }));
+    if (o.cancel) row.append(h('button', { class: 'btn quiet', type: 'button', onclick: function () { S.replyOpen = null; delete S.drafts[key]; renderDrawer(false); } }, 'Cancel'));
+    row.append(btn);
+    return h('div', { class: 'composer' }, ta, row);
   }
 
   function copy(text, btn) {
