@@ -335,6 +335,9 @@ Also: Studio 02.08 frequently crashes ON QUIT (malloc "pointer being freed was n
 
 ## Multi-colour painting a model programmatically (verified 2026-12-07, Studio 02.09.02.62)
 
+**Design first:** read `references/paint-design.md` before choosing colours or graphics.
+It holds the rules, the defaults to avoid and what Jonas liked and disliked.
+
 Jonas's colour setup: one fixed filament on the LEFT nozzle + one AMS (4 slots) on the RIGHT
 nozzle = 5 slots. The right side has a hotend rack (3 x 0.6 HF besides a 0.2 and 0.8), so
 right-side swaps are hotend changes, not purges. `filament_map` values: 1 = left, 2 = right.
@@ -358,6 +361,11 @@ component + flat-face patterns: rim/seam inset, chevrons, hex core, hazard strip
 bands), `run.py` -> `preview.py` -> `write3mf.py` (injects attributes into a copy of the
 original zip, sets display colours + `filament_map`). `gcode_view.py`/`gcode_render.py` render
 the sliced G-code top view by filament: the real check that a pattern survives the nozzle.
+`scheme.py` + `run_scheme.py` + `preview_scheme.py` are the round-two version: a scheme is a
+dict of slot roles (mechanism, fingertips and rings per finger, hazard pair, optional stencil,
+thumb bands), painted and rendered as a contact sheet (3/4, palm side, top, thumb, greyscale,
+detail). Separate paint for the mirrored left-hand mesh (`hand_left`) lets a stencil read correctly
+on both hands. Prefer this layout for new models: roles per part, then a few surface graphics.
 Run (scripts are written for the hand; `design.py` + the mesh names in `run.py`/`write3mf.py`
 are the model-specific parts): copy the folder to the scratchpad, `uv venv && uv pip install
 numpy scipy numba pillow`, unzip the 3MF to `orig/` beside it (or `MMU_SRC=`), then
@@ -397,10 +405,6 @@ uncoloured, so they prove nothing about paint.
   `varies` hook (thumb bands) or the forced subdivision of patterned faces (`force_edge`).
 - Collapse four identical children back into one leaf, or the strings bloat. The hand ended at
   ~1 MB of paint per mesh, ~60 s to paint 145k triangles.
-
-**Design process.** Jonas loved that patterns are possible but said the first design "needs
-some work". Next time: show renders of two or three directions (palette roles + motif) and let
-him pick or redirect before writing the 3MF, then iterate. Ask what he plans to load.
 
 **Paint depth.** `mmu_segmented_region_max_width` (mm, 0 = unlimited, the default in his
 projects) limits how far a painted colour reaches into the part from the painted surface;

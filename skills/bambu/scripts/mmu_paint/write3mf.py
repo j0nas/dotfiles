@@ -6,7 +6,7 @@ SRC = sys.argv[1]
 DST = sys.argv[2]
 COLORS = sys.argv[3].split(",") if len(sys.argv) > 3 else None
 paint = pickle.load(open(sys.argv[4] if len(sys.argv) > 4 else "paint_full.pkl", "rb"))
-MESH = {"3D/Objects/object_1.model": paint["hand"], "3D/Objects/object_3.model": paint["hand"],
+MESH = {"3D/Objects/object_1.model": paint["hand"], "3D/Objects/object_3.model": paint.get("hand_left", paint["hand"]),
         "3D/Objects/object_2.model": paint["thumb"], "3D/Objects/object_4.model": paint["thumb"]}
 TRI = re.compile(rb'^(\s*<triangle v1="\d+" v2="\d+" v3="\d+")(/>)$')
 
