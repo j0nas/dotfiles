@@ -17,10 +17,8 @@ uv = "latest"
 shellcheck = "latest"  # lints the repo's shell scripts in the pre-commit hook + CI
 # More pre-commit/CI validators (.githooks/validate): jactionlint lints the GitHub
 # workflow and shellchecks its run: blocks (mise's registry deprecated actionlint
-# in favour of this fork); stylua is used purely as a Lua *parser* — formatting
-# the WezTerm config to /dev/null fails only on a syntax error, never on style.
+# in favour of this fork).
 jactionlint = "latest"
-stylua = "latest"
 # scc: counts code per file (JSON with complexity and generated/minified flags,
 # respects .gitignore) for the codebase-audit skill's baselines. Not a registry
 # short name, hence the aqua backend; tokei and cloc have no prebuilt macOS arm64

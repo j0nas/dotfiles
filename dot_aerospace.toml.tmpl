@@ -148,11 +148,6 @@ cmd-alt-shift-c = 'reload-config'   # sc: Cmd+Alt+Shift+C | Reload AeroSpace con
 # Move workspace to monitor (handy on multi-display setups).
 cmd-alt-shift-tab = 'move-workspace-to-monitor --wrap-around next'   # sc: Cmd+Alt+Shift+Tab | Move workspace to next monitor | Window mgmt
 
-# New WezTerm window. AeroSpace drops new windows into the *focused* workspace,
-# so it opens right where you are. Like the label plugin below, this runs with a
-# minimal exec-and-forget PATH, so the script resolves its binaries explicitly.
-cmd-alt-enter = 'exec-and-forget {{ .chezmoi.homeDir }}/.config/aerospace/new-wezterm-workspace.sh'   # sc: Cmd+Alt+Return | New WezTerm window in current workspace | Workspaces
-
 # Ad-hoc workspace labels — AeroSpace has no native rename, so these drive a
 # sidecar label store shown in the SwiftBar menu bar. n = name (prompt + set),
 # u = unname (clear). The path is the SwiftBar plugin acting as its own CLI;

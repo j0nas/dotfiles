@@ -32,7 +32,6 @@ git grep -n -E '(#|--|//|<!--|;)[[:space:]]*sc:[[:space:]]' -- \
     function trim(s){ gsub(/^[[:space:]]+|[[:space:]]+$/, "", s); return s }
     function toolname(f){
       if (f ~ /aerospace/)    return "AeroSpace"
-      if (f ~ /wezterm/)      return "WezTerm"
       if (f ~ /aliases\.zsh/) return "Shell aliases"
       if (f ~ /zshrc/)        return "Zsh / shell"
       if (f ~ /obsidian/)     return "Obsidian"
@@ -40,7 +39,6 @@ git grep -n -E '(#|--|//|<!--|;)[[:space:]]*sc:[[:space:]]' -- \
     }
     function toolorder(t){
       if (t=="AeroSpace")     return 1
-      if (t=="WezTerm")       return 2
       if (t=="Zsh / shell")   return 3
       if (t=="Shell aliases") return 4
       if (t=="Obsidian")      return 5

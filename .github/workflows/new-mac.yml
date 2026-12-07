@@ -1,8 +1,8 @@
 name: new-mac
 
 # Runs setup.sh the way a new Mac would: no Homebrew, a bare PATH, and no SSH key
-# that can decrypt the secrets. Slow (it installs every app), so only when what a
-# first apply depends on changes, weekly to catch rot, and by hand.
+# that can decrypt the secrets, once per profile. Slow (it installs every app), so
+# only when what a first apply depends on changes, weekly to catch rot, and by hand.
 on:
   workflow_dispatch:
   schedule:
@@ -14,6 +14,7 @@ on:
       - .chezmoiscripts/**
       - .chezmoiignore
       - .chezmoi.toml.tmpl
+      - .chezmoidata.yaml
       - .github/workflows/new-mac.yml
 
 permissions:
@@ -27,6 +28,10 @@ jobs:
   setup:
     runs-on: macos-latest
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [personal, work]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -36,6 +41,16 @@ jobs:
       # The runner image ships Homebrew; on Apple Silicon it all lives in here.
       - name: Remove Homebrew
         run: sudo rm -rf /opt/homebrew
+
+      # The answers to init's questions (.chezmoi.toml.tmpl), where a new Mac's
+      # owner would type them; their *Once prompts take a saved answer as given.
+      - name: Answer chezmoi init
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          mkdir -p ~/.config/chezmoi
+          printf '[data]\n    profile = "%s"\n    work_email = "you@work.example"\n    g9_desk = false\n' \
+            "$PROFILE" > ~/.config/chezmoi/chezmoi.toml
 
       # The token only lifts GitHub's rate limit for mise's downloads.
       - name: Run setup.sh
@@ -48,6 +63,8 @@ jobs:
 
       # In a new login shell, as in the first terminal window.
       - name: Check the result
+        env:
+          PROFILE: ${{ matrix.profile }}
         run: |
           cat > "$RUNNER_TEMP/check.zsh" <<'CHECK'
           for c in brew mise chezmoi starship zoxide fzf gh node pnpm claude code llm-log; do
@@ -55,9 +72,20 @@ jobs:
           done
           [ -e ~/.config/mise/config.toml ] || { echo "missing: mise config"; failed=1; }
           [ ! -e ~/.claude/secrets ] || { echo "secrets written without a key"; failed=1; }
-          "$(brew --prefix)/share/android-commandlinetools/emulator/emulator" -list-avds | grep -qx touchup-phone || { echo "missing: Android emulator"; failed=1; }
           code --list-extensions | grep -q anthropic.claude-code || { echo "missing: VS Code extensions"; failed=1; }
+          [ -e ~/.claude/skills/codebase-baseline ] || { echo "missing: shared Claude skill"; failed=1; }
+          emulator="$(brew --prefix)/share/android-commandlinetools/emulator/emulator"
+          if [ "$PROFILE" = personal ]; then
+            "$emulator" -list-avds | grep -qx touchup-phone || { echo "missing: Android emulator"; failed=1; }
+            [ -e ~/.claude/skills/bambu ] || { echo "missing: personal Claude skill"; failed=1; }
+          else
+            [ ! -e "$emulator" ] || { echo "personal app on a work Mac: Android emulator"; failed=1; }
+            [ ! -e ~/.claude/skills/bambu ] || { echo "personal Claude skill on a work Mac"; failed=1; }
+            jq -e '.permissions.defaultMode != "bypassPermissions"' ~/.claude/settings.json > /dev/null \
+              || { echo "bypassPermissions on a work Mac"; failed=1; }
+            [ "$(git config --global user.email)" = you@work.example ] || { echo "git email isn't the work one"; failed=1; }
+          fi
           exit ${failed:-0}
           CHECK
-          env -i HOME="$HOME" USER="$USER" TERM=dumb PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+          env -i HOME="$HOME" USER="$USER" TERM=dumb PATH=/usr/bin:/bin:/usr/sbin:/sbin PROFILE="$PROFILE" \
             /bin/zsh -li "$RUNNER_TEMP/check.zsh"

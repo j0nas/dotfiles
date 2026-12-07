@@ -3,8 +3,9 @@
 # and by CI (.github/workflows/validate.yml) so both enforce identical checks.
 #
 #   1. every *.tmpl (and .chezmoiignore) renders via `chezmoi execute-template`
-#   2. the whole source state computes — a dry-run apply into an empty dir, which
-#      also exercises ignore rules, symlinks, the modify template and data files
+#   2. the whole source state computes, for each profile — a dry-run apply into an
+#      empty dir, which also exercises ignore rules, symlinks, the modify template
+#      and data files
 #   3. every JSON config is well-formed (jq)
 #   4. configs with a published schema validate against the PINNED vendored copy
 #      in .githooks/schemas/ (check-jsonschema for JSON, taplo for TOML), and the
@@ -13,7 +14,7 @@
 #      so extensionless hooks/bin scripts are covered (templates rendered first)
 #   6. /bin/bash scripts avoid bash-4 builtins (macOS ships bash 3.2)
 #   7. everything else that can be parsed is: zsh configs (`zsh -n`), plists
-#      (+ Label matches the filename), Lua (stylua as a parser), Python (ast),
+#      (+ Label matches the filename), Python (ast),
 #      the gitconfig, GitHub workflows (jactionlint)
 #   8. every Claude skill/command/rule has its ~/.claude symlink stub, skills and
 #      commands have usable frontmatter, and every stub into the repo resolves
@@ -26,7 +27,7 @@ set -uo pipefail
 repo="$(git rev-parse --show-toplevel)" && cd "$repo" || exit 1
 schemas="$repo/.githooks/schemas"
 export PATH="${MISE_DATA_DIR:-$HOME/.local/share/mise}/shims:$PATH"
-for t in chezmoi jq taplo check-jsonschema shellcheck zsh python3 stylua jactionlint go gofmt scc; do
+for t in chezmoi jq taplo check-jsonschema shellcheck zsh python3 jactionlint go gofmt scc; do
   command -v "$t" >/dev/null 2>&1 || { echo "validate: '$t' not on PATH — run 'chezmoi apply' (local) or check the CI tool install"; exit 1; }
 done
 
@@ -60,7 +61,10 @@ render_ok=1
 while IFS= read -r f; do
   [ -n "$f" ] || continue
   mkdir -p "$rendered/$(dirname "$f")"
-  if ! chezmoi execute-template --source "$repo" < "$f" > "$rendered/$f" 2>"$err"; then
+  # The config template's prompt functions exist only under --init, where each
+  # returns the saved answer or a stand-in.
+  init=(); [ "$f" = .chezmoi.toml.tmpl ] && init=(--init --no-tty)
+  if ! chezmoi execute-template --source "$repo" ${init[@]+"${init[@]}"} < "$f" > "$rendered/$f" 2>"$err"; then
     fail "template render: $f"; show_err; rm -f "$rendered/$f"; render_ok=0
   fi
 done < <(git ls-files '*.tmpl' .chezmoiignore)
@@ -69,13 +73,17 @@ done < <(git ls-files '*.tmpl' .chezmoiignore)
 # 2. Whole source state -----------------------------------------------------
 # Encrypted files need the age key (absent in CI), scripts would run, externals
 # would hit the network — everything else is computed exactly as an apply would.
-mkdir "$tmp/dest"
-if chezmoi --source "$repo" --destination "$tmp/dest" apply --dry-run --force --no-tty \
-     --exclude=encrypted,scripts,externals >/dev/null 2>"$err"; then
-  ok "source state computes (dry-run apply)"
-else
-  fail "source state (dry-run apply)"; show_err
-fi
+# Once per profile (.chezmoi.toml.tmpl), whichever this Mac has.
+for profile in personal work; do
+  mkdir "$tmp/dest-$profile"
+  if chezmoi --source "$repo" --destination "$tmp/dest-$profile" \
+       --override-data "{\"profile\":\"$profile\",\"work_email\":\"you@work.example\"}" \
+       apply --dry-run --force --no-tty --exclude=encrypted,scripts,externals >/dev/null 2>"$err"; then
+    ok "source state computes (dry-run apply, $profile)"
+  else
+    fail "source state (dry-run apply, $profile)"; show_err
+  fi
+done
 
 # .chezmoiignore patterns match TARGET paths (.aerospace.toml), never source
 # names (dot_aerospace.toml): a source-style pattern silently ignores nothing.
@@ -118,11 +126,20 @@ done < <(git ls-files '*.json')
 # Claude Code settings: the managed keys (Claude-settings.json) are merged into the
 # live file by the modify template, so validate BOTH the managed source and the
 # merged result — rendered with the managed file standing in for the live one.
-if check-jsonschema --schemafile "$schemas/claude-code-settings.json" Claude-settings.json >/dev/null 2>"$err"; then
-  ok "schema: Claude-settings.json"; else fail "schema: Claude-settings.json"; show_err; fi
-if merged="$(chezmoi execute-template --source "$repo" --with-stdin --file dot_claude/modify_settings.json < Claude-settings.json 2>"$err")" \
-   && printf '%s' "$merged" | check-jsonschema --schemafile "$schemas/claude-code-settings.json" - >/dev/null 2>>"$err"; then
-  ok "schema: dot_claude/modify_settings.json (merged output)"; else fail "schema: dot_claude/modify_settings.json (merged output)"; show_err; fi
+# A personal Mac also merges Claude-settings.personal.json over the shared keys.
+for f in Claude-settings.json Claude-settings.personal.json; do
+  if check-jsonschema --schemafile "$schemas/claude-code-settings.json" "$f" >/dev/null 2>"$err"; then
+    ok "schema: $f"; else fail "schema: $f"; show_err; fi
+done
+for profile in personal work; do
+  if merged="$(chezmoi execute-template --source "$repo" --override-data "{\"profile\":\"$profile\"}" \
+                 --with-stdin --file dot_claude/modify_settings.json < Claude-settings.json 2>"$err")" \
+     && printf '%s' "$merged" | check-jsonschema --schemafile "$schemas/claude-code-settings.json" - >/dev/null 2>>"$err"; then
+    ok "schema: dot_claude/modify_settings.json (merged output, $profile)"
+  else
+    fail "schema: dot_claude/modify_settings.json (merged output, $profile)"; show_err
+  fi
+done
 # The schema allows additionalProperties, so a misspelt top-level key (say
 # "modelSetings") would pass the check above and silently do nothing. Every key
 # must be in the schema or in this allowlist of real settings SchemaStore hasn't
@@ -133,10 +150,10 @@ if keys="$(jq -r --slurpfile s "$schemas/claude-code-settings.json" --argjson ex
       ($s[0].properties | keys) as $known
       | ([keys[] | select(IN($known[]) | not) | select(IN($extra[]) | not) | "unknown key: \(.)"]
          + [$extra[] | select(IN($known[])) | "now in the schema, drop from claude_unschemaed: \(.)"])[]' \
-      Claude-settings.json 2>"$err")" && [ -z "$keys" ]; then
-  ok "no unknown keys: Claude-settings.json"
+      <(jq -s 'add' Claude-settings.json Claude-settings.personal.json) 2>"$err")" && [ -z "$keys" ]; then
+  ok "no unknown keys: Claude-settings{,.personal}.json"
 else
-  fail "unknown keys: Claude-settings.json"; { printf '%s\n' "$keys"; cat "$err"; } | sed '/^$/d; s/^/      /'
+  fail "unknown keys: Claude-settings{,.personal}.json"; { printf '%s\n' "$keys"; cat "$err"; } | sed '/^$/d; s/^/      /'
 fi
 taplo_schema() { # <file> <schema-basename>
   if taplo check --schema "file://$schemas/$2" "$1" >/dev/null 2>"$err"; then ok "schema: $1"; else fail "schema: $1"; show_err; fi
@@ -218,14 +235,6 @@ if label != sys.argv[1]:
     || { fail "plist: $f"; show_err; pl_ok=0; }
 done < <(git ls-files '*.plist' '*.plist.tmpl')
 [ "$pl_ok" -eq 1 ] && ok "all plists parse, Labels match filenames"
-
-# Lua: stylua formats to /dev/null — it only fails when the file doesn't parse.
-lua_ok=1
-while IFS= read -r f; do
-  [ -n "$f" ] || continue
-  content_of "$f" | stylua - >/dev/null 2>"$err" || { fail "lua syntax: $f"; show_err; lua_ok=0; }
-done < <(git ls-files '*.lua' '*.lua.tmpl')
-[ "$lua_ok" -eq 1 ] && ok "all Lua parses"
 
 # Python: ast.parse, so nothing is executed or byte-compiled into the repo.
 py_ok=1

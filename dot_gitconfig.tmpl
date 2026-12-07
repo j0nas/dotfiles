@@ -1,6 +1,13 @@
 [user]
 	name = {{ .name }}
+{{- if eq (get . "profile") "work" }}
+	email = {{ .work_email }}
+{{- else }}
 	email = {{ .email }}
+{{- end }}
+# The dotfiles repo is public under the personal address, on a work Mac too.
+[includeIf "gitdir:{{ .chezmoi.sourceDir }}/"]
+	path = ~/.config/git/personal
 [init]
 	defaultBranch = main
 [pull]

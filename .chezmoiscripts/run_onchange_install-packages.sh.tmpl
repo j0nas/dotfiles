@@ -1,9 +1,10 @@
 #!/bin/bash
 set -e
 
-# brew bundle handles install and (with cleanup --force) uninstall — any brew
-# formula or cask not in .chezmoidata.yaml is removed, so one-offs clean
-# themselves up. It also
+# brew bundle handles install and, on a personal Mac, uninstall: cleanup --force
+# removes any brew formula or cask not in .chezmoidata.yaml, so one-offs clean
+# themselves up. A work Mac skips the cleanup, since IT may install things
+# through Homebrew too. bundle also
 # upgrades anything outdated by default, but a run_onchange only re-runs when
 # the list changes, so upgrades used to wait on an edit. The Unix-week counter
 # (same trick as the mise converge) re-runs it on the first apply of each week.
@@ -11,9 +12,15 @@ set -e
 # Homebrew has no release-age cooldown; its PR + CI + pinned-checksum pipeline
 # is the gate instead (AeroSpace's own tap skips even that review).
 # upgrade cadence: week {{ div (now | unixEpoch) 604800 }}
+{{ $personal := eq (get . "profile") "personal" -}}
 BREWFILE=$(cat <<EOF
 {{ range .packages.brews -}}
 brew {{ . | quote }}
+{{ end -}}
+{{ if $personal -}}
+{{ range .personal.brews -}}
+brew {{ . | quote }}
+{{ end -}}
 {{ end -}}
 {{ if and (hasKey . "g9_desk") .g9_desk -}}
 {{ range .desk_g9.brews -}}
@@ -22,6 +29,11 @@ brew {{ . | quote }}
 {{ end -}}
 {{ range .packages.casks -}}
 cask {{ . | quote }}{{ if eq (len (splitList "/" .)) 3 }}, trusted: true{{ end }}
+{{ end -}}
+{{ if $personal -}}
+{{ range .personal.casks -}}
+cask {{ . | quote }}{{ if eq (len (splitList "/" .)) 3 }}, trusted: true{{ end }}
+{{ end -}}
 {{ end -}}
 EOF
 )
@@ -33,4 +45,6 @@ EOF
 # mid-run and the `brew cleanup` nested inside cleanup then exits 1, failing this
 # script. Declaring it keeps trust as declarative as the package list itself.
 echo "$BREWFILE" | brew bundle --file=/dev/stdin
+{{ if $personal -}}
 echo "$BREWFILE" | brew bundle cleanup --force --file=/dev/stdin
+{{ end -}}

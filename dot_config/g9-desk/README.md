@@ -21,10 +21,10 @@ gates it (`g9_desk` flag) and symlinks two files into place.
 | `setup.sh` | Installs pinned Deskflow (not in Homebrew; sha256 from release `sums.txt`), (re)loads the agent. Run by `.chezmoiscripts/run_onchange_after_setup-g9-desk.sh.tmpl`. |
 | `pomelomadness.ps1` | PC provisioning, run over SSH. Templated so winget installs the Mac's pinned version; the PC itself isn't chezmoi-managed (see file). |
 
-Root-level pieces: `g9_desk` in `.chezmoi.toml.tmpl` (hardware-UUID hash match), `desk_g9:` in `.chezmoidata.yaml` (brews, Deskflow version+sha), ignore block in `.chezmoiignore`.
+Root-level pieces: `g9_desk` in `.chezmoi.toml.tmpl` (asked at `chezmoi init`), `desk_g9:` in `.chezmoidata.yaml` (brews, Deskflow version+sha), ignore block in `.chezmoiignore`.
 
 ## Rebuild — new Mac
-1. Put the new Mac's hardware-UUID hash in `.chezmoi.toml.tmpl` (`g9_desk`) — on that Mac: `ioreg -rd1 -c IOPlatformExpertDevice | awk -F'"' '/IOPlatformUUID/{printf "%s", $4}' | shasum -a 256` — and its Bonjour name (`scutil --get LocalHostName` + `.local`; not necessarily `hostname`, which is `Jonass-MBP` here and doesn't resolve) in `$server` in `pomelomadness.ps1`. `chezmoi init && chezmoi apply`.
+1. Answer yes to "Is this the Mac at the G9 desk" at `chezmoi init` (on a Mac already set up: `g9_desk = true` in `chezmoi edit-config`, and false on the Mac that held the role), and put its Bonjour name (`scutil --get LocalHostName` + `.local`; not necessarily `hostname`, which is `Jonass-MBP` here and doesn't resolve) in `$server` in `pomelomadness.ps1`. Then `chezmoi apply`.
 2. System Settings → Privacy & Security → **Accessibility** → enable `deskflow-core` (listed after first launch; until then the agent loops with "assistive devices does not trust this process"). Releases from 1.27 are Developer ID signed, so the grant survives upgrades. A grant left from an ad-hoc build (1.26 and older) is pinned to that build's cdhash and toggling it changes nothing: `tccutil reset Accessibility org.deskflow.deskflow`, wait for the agent's next start, enable the new entry.
 3. If the cable/port changed, re-find the input code: `m1ddc display 1 set input N` one code at a time with someone watching the screen (MCCS: DP1 15, DP2 16, HDMI1 17, HDMI2 18). Reads always return 0 on this monitor, so only eyes can confirm.
 

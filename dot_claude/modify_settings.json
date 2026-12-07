@@ -15,10 +15,14 @@ and "modelSettings" we own wholesale — /effort saves a block per model you
 confirm a level on, under its exact ID, and that block beats ours until the next
 apply. Ours is keyed by alias ("opus"), which Claude Code resolves to the current
 model (tested 2026-11-25), so a new release needs no edit here; every model not
-listed falls back to the top-level effortLevel.
+listed falls back to the top-level effortLevel. A personal Mac (profile in
+.chezmoi.toml.tmpl) also merges Claude-settings.personal.json over the shared keys.
 */ -}}
 {{- $cur := dict -}}
 {{- if .chezmoi.stdin -}}{{- $cur = fromJson .chezmoi.stdin -}}{{- end -}}
 {{- range list "model" "modelSettings" "hooks" -}}{{- $_ := unset $cur . -}}{{- end -}}
 {{- $managed := include "Claude-settings.json" | fromJson -}}
+{{- if eq (get . "profile") "personal" -}}
+{{-   $managed = mergeOverwrite $managed (include "Claude-settings.personal.json" | fromJson) -}}
+{{- end -}}
 {{- mergeOverwrite $cur $managed | toPrettyJson }}

@@ -6,8 +6,7 @@
     "allow": [
       "WebSearch",
       "Bash(llm-log *)"
-    ],
-    "defaultMode": "bypassPermissions"
+    ]
   },
   "hooks": {
     "SessionStart": [
@@ -41,7 +40,6 @@
     "enabled": true,
     "mode": "hold"
   },
-  "skipDangerousModePermissionPrompt": true,
   "theme": "custom:violet",
   "outputStyle": "Concise",
   "agentPushNotifEnabled": true,

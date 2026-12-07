@@ -1,34 +1,41 @@
+# Every Mac. Something personal goes under `personal:` below instead.
 packages:
   brews:
     - age   # decrypts chezmoi-managed secrets via SSH key
-    - libusb  # mtg-proxy's own Cameo driver cuts over USB through it
-    - llmfit  # picks the right local LLM + quant for this machine's hardware
     - sccache  # rustc cache shared across git worktrees: parallel agents' Rust builds reuse what another worktree compiled (dot_cargo/config.toml)
-    - uv  # puts `uvx` on the system PATH for the Fusion360 MCP, which Claude spawns where mise's shims aren't. validate's uv is mise's (dot_config/mise/config.toml).
   casks:
     - nikitabobko/tap/aerospace
+    - brave-browser
+    - claude
+    - font-jetbrains-mono-nerd-font
+    - herdr-app  # Herdr: desktop app for running coding agents. Updates itself, and on first launch sets up herdr-core (`hc`), which then updates itself with `hc update`
+    - obsidian
+    - signal
+    - swiftbar  # menu-bar host for the ad-hoc AeroSpace workspace-label indicator
+    - tinycast  # ⌘-Space launcher replacing Spotlight: free, open source, no account
+    - visual-studio-code
+
+# Only where profile = "personal" (.chezmoi.toml.tmpl); a work Mac skips these.
+# To bring one to a work Mac, move its line up into packages:. Files, scripts
+# and Claude skills/rules/commands have the same list in .chezmoiignore.
+personal:
+  brews:
+    - libusb  # mtg-proxy's own Cameo driver cuts over USB through it
+    - llmfit  # picks the right local LLM + quant for this machine's hardware
+    - uv  # puts `uvx` on the system PATH for the Fusion360 MCP, which Claude spawns where mise's shims aren't. validate's uv is mise's (dot_config/mise/config.toml).
+  casks:
     - android-commandlinetools  # the android CLI, and home of the Android SDK: run_onchange_after_setup-android-emulator installs the emulator Touchup's `pnpm devices` runs on (no Android Studio needed)
     - android-platform-tools  # adb/fastboot: talk to the Meta Quest 3 over USB (push GLBs, adb reverse for localhost WebXR, screenshots)
     - bambu-studio
-    - brave-browser
-    - claude
     - discord
     - epson-print-layout
     - fastmail
-    - font-jetbrains-mono-nerd-font
     - godot  # Godot 4.x game engine; cask puts a `godot` CLI shim on PATH (headless runs, script checks)
-    - herdr-app  # Herdr: desktop app for running coding agents. Updates itself, and on first launch sets up herdr-core (`hc`), which then updates itself with `hc update`
     - lm-studio
     - notunes  # Apple Music can't be uninstalled (sealed system volume); this kills it on launch and redirects media keys to Spotify
-    - obsidian
-    - signal
     - spotify
-    - swiftbar  # menu-bar host for the ad-hoc AeroSpace workspace-label indicator
     - tailscale-app  # lets the Herdr iPhone app reach this Mac's SSH (Remote Login) away from home. The standalone app can't run a Tailscale SSH server (only the CLI-only tailscaled variant can), so the phone logs in with its key through macOS sshd
     - telegram  # native macOS client; chat with the Hermes agent through its Telegram gateway
-    - tinycast  # ⌘-Space launcher replacing Spotlight: free, open source, no account
-    - visual-studio-code
-    - wezterm
     - xtool-studio  # xTool Studio (formerly Creative Space) — design/control for the xTool P2 laser
 # G9 desk (dot_config/g9-desk/README.md). Brews join the Brewfile only where
 # the g9_desk flag (.chezmoi.toml.tmpl) is true. Deskflow is not in Homebrew:

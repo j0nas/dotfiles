@@ -16,6 +16,7 @@ llm-sessions
 Code-settings.json
 Tinycast-settings.json
 Claude-settings.json
+Claude-settings.personal.json
 {{/* Secrets only where they can be decrypted: this Mac's public key must be one of
 .age-recipients. Anywhere else the first one aborts the apply, and nothing that
 sorts after .claude is ever written. */ -}}
@@ -30,4 +31,21 @@ sorts after .claude is ever written. */ -}}
 .config/g9-desk
 .local/bin/g9
 Library/LaunchAgents/org.deskflow.server.plist
+{{ end -}}
+{{ if ne (get . "profile") "personal" -}}
+{{/* Personal Macs only (profile, .chezmoi.toml.tmpl). To bring one to a work
+Mac, delete its line; packages have their own list in .chezmoidata.yaml.
+Scripts match as .chezmoiscripts/<name without run_* and .tmpl>. */}}
+.chezmoiscripts/disable-spotlight-indexing.sh
+.chezmoiscripts/install-fusion-mcp.sh
+.chezmoiscripts/install-hueforge.sh
+.chezmoiscripts/setup-android-emulator.sh
+.chezmoiscripts/setup-notunes.sh
+.claude/skills/bambu
+.claude/skills/domains
+.claude/skills/project-board
+.claude/commands/seedbox.md
+.claude/commands/stationary.md
+.claude/rules/quota-pacing.md
+.claude/rules/schedules.md
 {{ end -}}

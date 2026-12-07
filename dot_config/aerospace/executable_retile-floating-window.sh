@@ -21,7 +21,8 @@
 # changes, the grep never matches and the window just stays floating, which is
 # the behavior this replaces.
 #
-# Same minimal exec-and-forget PATH as new-wezterm-workspace.sh.
+# exec-and-forget runs this with a minimal PATH, so binaries are resolved
+# explicitly.
 
 export PATH="/opt/homebrew/bin:/usr/bin:/bin:$PATH"
 aerospace_bin="/opt/homebrew/bin/aerospace"

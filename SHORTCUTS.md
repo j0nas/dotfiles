@@ -18,7 +18,6 @@
 | --- | --- |
 | `Cmd+Alt+1…9` | Switch to workspace 1–9 |
 | `Cmd+Alt+Shift+1…9` | Send focused window to workspace 1–9 and follow |
-| `Cmd+Alt+Return` | New WezTerm window in current workspace |
 
 ### Layout
 
@@ -49,24 +48,6 @@
 | --- | --- |
 | `Cmd+Alt+Shift+N` | Set / name workspace label |
 | `Cmd+Alt+Shift+U` | Clear workspace label |
-
-## WezTerm
-
-### Panes
-
-| Shortcut | Action |
-| --- | --- |
-| `Ctrl+Shift+H` | Split pane horizontally |
-| `Ctrl+Shift+V` | Split pane vertically |
-| `Ctrl+Shift+W` | Close current pane |
-| `Ctrl+Shift+←/→/↑/↓` | Focus pane in direction |
-| `Ctrl+Shift+O` | Pop a pane out to its own window (pick by letter) |
-
-### Tabs
-
-| Shortcut | Action |
-| --- | --- |
-| `Ctrl+Shift+T` | New tab |
 
 ## Zsh / shell
 

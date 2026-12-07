@@ -47,12 +47,18 @@ jobs:
       - name: Install validators
         run: |
           mise use -g uv@latest
-          mise use -g jq@latest taplo@latest shellcheck@latest jactionlint@latest stylua@latest go@latest "pipx:check-jsonschema@latest" "aqua:twpayne/chezmoi@latest" "aqua:boyter/scc@latest"
+          mise use -g jq@latest taplo@latest shellcheck@latest jactionlint@latest go@latest "pipx:check-jsonschema@latest" "aqua:twpayne/chezmoi@latest" "aqua:boyter/scc@latest"
 
       # Generate a config from .chezmoi.toml.tmpl (no apply) so execute-template
-      # resolves [data] vars; --source then also loads .chezmoidata.yaml.
+      # resolves [data] vars; --source then also loads .chezmoidata.yaml. There's
+      # no terminal for its questions, so the flags answer them: the work profile,
+      # while a local run renders this Mac's (validate checks both where it can).
       - name: Initialise chezmoi (no apply)
-        run: chezmoi init --source "$PWD" --apply=false
+        run: >-
+          chezmoi init --source "$PWD" --apply=false
+          --promptChoice "Profile for this Mac=work"
+          --promptString "Work email for git commits=you@work.example"
+          --promptBool "Is this the Mac at the G9 desk=false"
 
       - name: Validate
         run: ./.githooks/validate
