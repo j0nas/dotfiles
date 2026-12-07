@@ -1,27 +1,38 @@
-import re, os
+"""Mesh helpers for paint work: load a 3MF object mesh or an STL, connected components (one per
+print-in-place part), normals, and a numba z-buffer renderer for previews."""
+import re, zipfile
 import numpy as np
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 import numba
 from PIL import Image
 
-# unzipped source 3MF; override with MMU_SRC=/path/to/unzipped
-ORIG = os.environ.get("MMU_SRC", os.path.join(os.path.dirname(__file__), "..", "orig"))
-
 VRE = re.compile(rb'<vertex x="([^"]+)" y="([^"]+)" z="([^"]+)"/>')
 TRE = re.compile(rb'<triangle v1="(\d+)" v2="(\d+)" v3="(\d+)"')
 
 
-def load(name):
-    cache = os.path.join(os.path.dirname(__file__), name + ".npz")
-    if os.path.exists(cache):
-        d = np.load(cache)
-        return d["V"], d["F"]
-    data = open(os.path.join(ORIG, "3D/Objects", name + ".model"), "rb").read()
+def load_model(data):
+    """vertices and triangles of a 3D/Objects/*.model file (bytes), in file order"""
     V = np.array(VRE.findall(data), dtype=np.float64)
     F = np.array(TRE.findall(data), dtype=np.int64)
-    np.savez(cache, V=V, F=F)
     return V, F
+
+
+def load_3mf(path, member="3D/Objects/object_1.model"):
+    return load_model(zipfile.ZipFile(path).read(member))
+
+
+def load_stl(path):
+    """binary or ASCII STL -> deduplicated V, F"""
+    b = open(path, "rb").read()
+    n = int(np.frombuffer(b[80:84], np.uint32)[0]) if len(b) >= 84 else 0
+    if len(b) == 84 + 50 * n:
+        rec = np.frombuffer(b[84:], dtype=np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")]))
+        T = rec["v"].astype(np.float64)
+    else:
+        T = np.array(re.findall(rb"vertex\s+(\S+)\s+(\S+)\s+(\S+)", b), dtype=np.float64).reshape(-1, 3, 3)
+    V, inv = np.unique(T.reshape(-1, 3).round(5), axis=0, return_inverse=True)
+    return V, inv.reshape(-1, 3).astype(np.int64)
 
 
 def components(V, F):

@@ -51,20 +51,3 @@ def cut_planes(V, F, mask, axis, values, eps=0.05):
                 parent.append(parent[t])
                 mask.append(True)
     return np.asarray(V), np.asarray(F, dtype=np.int64), np.asarray(parent)
-
-
-if __name__ == "__main__":
-    # self-check on the hand: area preserved, no degenerate faces, mesh still closed
-    import meshlib as M
-    from knit import Y_WRIST, Y_RING, SY
-    V, F = M.load("object_1")
-    lab = np.load("object_1_lab.npy")
-    planes = [Y_WRIST - k * SY for k in range(int((Y_WRIST - Y_RING) / SY) + 1)] + [Y_RING]
-    V2, F2, par = cut_planes(V, F, lab == 0, 1, planes)
-    _, a1 = M.normals(V, F)
-    _, a2 = M.normals(V2, F2)
-    print("faces", len(F), "->", len(F2), "verts", len(V), "->", len(V2))
-    print("area", a1.sum(), a2.sum(), "min face area", a2.min())
-    e = np.sort(np.concatenate([F2[:, [0, 1]], F2[:, [1, 2]], F2[:, [2, 0]]]), axis=1)
-    _, cnt = np.unique(e, axis=0, return_counts=True)
-    print("edges used other than twice:", int((cnt != 2).sum()))

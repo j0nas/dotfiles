@@ -333,10 +333,9 @@ Studio takes its backward-compat path (extruder count from `nozzle_diameters`, s
 Also: Studio 02.08 frequently crashes ON QUIT (malloc "pointer being freed was not allocated")
 — ignore shutdown .ips reports when counting load-crash evidence.
 
-## Multi-colour painting a model programmatically (verified 2026-12-07, Studio 02.09.02.62)
+## Multi-colour painting a model programmatically (verified on Studio 02.09.02.62)
 
 **Design first:** read `references/paint-design.md` before choosing colours or graphics.
-It holds the rules, the defaults to avoid and what Jonas liked and disliked.
 
 Jonas's colour setup: one fixed filament on the LEFT nozzle + one AMS (4 slots) on the RIGHT
 nozzle = 5 slots. The right side has a hotend rack (3 x 0.6 HF besides a 0.2 and 0.8), so
@@ -353,88 +352,88 @@ Nibbles are written in reverse (last hex char = first nibble), bits LSB-first:
   triangles are done by recursive subdivision.
 - Triangle order = file order (no reindexing on load). Mirrored instances share the mesh paint.
 
-**Tooling** in `scripts/mmu_paint/` (uv venv: numpy scipy numba pillow): `meshlib.py` (parse
-object .model, connected components = print-in-place parts, numba z-buffer renderer for
-previews), `painter.py` (encoder + decoder self-check, adaptive subdivision, `FaceField` =
-rasterised flat face + inside-distance for inset rims/seams), `design.py` (example: roles per
-component + flat-face patterns: rim/seam inset, chevrons, hex core, hazard stripes, per-height
-bands), `run.py` -> `preview.py` -> `write3mf.py` (injects attributes into a copy of the
-original zip, sets display colours + `filament_map`). `gcode_view.py`/`gcode_render.py` render
-the sliced G-code top view by filament: the real check that a pattern survives the nozzle.
-`scheme.py` + `run_scheme.py` + `preview_scheme.py` are the round-two version: a scheme is a
-dict of slot roles (mechanism, fingertips and rings per finger, hazard pair, optional stencil,
-thumb bands), painted and rendered as a contact sheet (3/4, palm side, top, thumb, greyscale,
-detail). Separate paint for the mirrored left-hand mesh (`hand_left`) lets a stencil read correctly
-on both hands. Prefer this layout for new models: roles per part, then a few surface graphics.
-`knit.py` + `run_knit.py` + `preview_knit.py`/`sheet_knit.py` are round three (Christmas): every
-pattern on one stitch grid, charts as arrays (eight-petal rose generator), regions per face
-(back, wall, palm side, cuff, finger tops), `Outline` = arc-length stitch columns around a
-silhouette for wall patterns, whole-stitch placement near edges, and a stocking thumb with
-arc-length columns around its cross-section plus heel/toe regions along the foot axis.
-Run (scripts are written for the hand; `design.py` + the mesh names in `run.py`/`write3mf.py`
-are the model-specific parts): copy the folder to the scratchpad, `uv venv && uv pip install
-numpy scipy numba pillow`, unzip the 3MF to `orig/` beside it (or `MMU_SRC=`), then
-`python run.py && python preview.py full && python write3mf.py in.3mf out.3mf
-"#c1,#c2,#c3,#c4,#c5" paint_full.pkl`. `VARIANT=lean` shows how to keep design variants.
+**Tooling** in `scripts/mmu_paint/` (copy it to the scratchpad, `uv venv && uv pip install numpy
+scipy numba pillow`):
+- `meshlib.py`: load a 3MF object member or an STL, connected components (one per print-in-place
+  part), normals, a z-buffer renderer for previews.
+- `painter.py`: encoder with a decoder self-check, adaptive subdivision, `paint_mesh(V, F, design)`
+  for a design object with `classify(t) -> (ctx, patterned)` and `color(points, ctx) -> states`,
+  and `FaceField` (rasterised face set + inside distance, to place decorations clear of edges).
+- `patterns.py`: one stitch grid for every motif, charts (eight-petal rose, lice, diamond
+  lattice, quincunx, side checks), whole-stitch placement near edges, and `Outline` (arc-length
+  stitch columns around a silhouette, for wall patterns).
+- `cutmesh.py`: re-triangulate along planes so colour boundaries become mesh edges.
+- `project3mf.py paint`: paint (and re-meshed objects) into a copy of an existing project.
+  `project3mf.py build`: a new project around a mesh that came as an STL, with the print settings
+  of a template project (any project synced to Jonas's printer). Both set display colours, the
+  manual filament map and the paint depth.
+- `gcode_view.py` + `gcode_render.py`: toolpath top view and first layer by filament, from the
+  G-code inside the sliced 3MF. This is the check that a pattern survives the nozzle.
 
-**Workflow that worked** (4-finger mechanical hand, ~145k tris): unzip; connected components
-to name parts; render top/bottom views with an mm grid; find flat faces by normal + z
-histogram (top skins are where cheap detail goes); design; render; slice with the CLI; read
-per-layer tool changes from the G-code (`; Z_HEIGHT:` + `M620 S<n>A`); render G-code.
+A design (which part gets which colour, where the motifs sit) is model-specific code: keep it in
+the project's folder, importing these modules.
 
-**Cost model (measured).** The slice time is driven by how many filaments share a LAYER,
-not by area. Each layer with k colours costs ~k-1 changes; on this H2C setup a change averaged
-~60 s (incl. prime tower). Single colour 3h29 -> painted 5h25 (120 changes). Rules:
-- Keep at most 3 colours through the full height of a part (left + 2 right); put fine
-  detail (4th/5th colours) on top skins, bottom (first) layers, or horizontal bands.
-- Tall single parts (the thumb) printed alone in upper layers: colour by height bands ->
-  one change per band, not per layer.
-- Dropping the 3rd through-height colour only saved 22 min (90 vs 120 changes): the
-  left/right switch is not free either. Don't sacrifice the design for it.
-- 0.6 nozzle: lines < ~1.8 mm print as outlines only; keep strokes >= 2 mm.
+**Workflow.** Load the mesh; name the parts from connected components; render top and bottom
+views with an mm grid; find flat faces by normal plus a z histogram restricted to the part you
+mean (a neighbouring part's face can sit 0.5 mm away); look from above at what stays visible,
+since parts often cover each other's top faces; design; paint; render from several angles in the
+planned colours and in greyscale; write the project; slice with the CLI; render the G-code; read
+per-layer tool changes from the G-code (`; Z_HEIGHT:` + `M620 S<n>A`).
+
+**Cost model.** Print time follows how many filaments share a LAYER, not painted area: a layer
+with k colours costs about k-1 changes. Studio estimates ~60 s per change on the H2C; a forum
+stopwatch test measured 40-45 s end to end, the hotend swap itself under ~14 s
+([forum](https://forum.bambulab.com/t/h2c-vortex-toolhead-change-times/241465)). Changes are
+purge-free only while every filament has its own hotend.
+- Keep at most 3 colours through the full height of a part (left + 2 right); put fine detail in
+  a 4th or 5th colour on top skins, the first layers, or horizontal bands.
+- Tall parts printed alone in the upper layers: colour by height bands, one change per band.
+- Removing a through-height colour saves less than expected (left/right switches cost too), so
+  don't sacrifice the design for it.
 
 **CLI gotchas.** Manual filament map in the project (`filament_map_mode` "Manual") segfaults
 the CLI (exit 139, `CLI::run`) unless you also pass `--filament-map-mode Manual --filament-map
-"1,2,2,2,2"` (it reads `filament_map` from CLI-only config). The GUI path differs (it reads the
-plate's `filament_maps`, which Studio writes itself when a user picks manual grouping) but
-opening such a file in the GUI was NOT verified on 2026-12-07. CLI thumbnails render
-uncoloured, so they prove nothing about paint.
+"1,2,2,2,2"` (it reads `filament_map` from CLI-only config). The GUI reads the plate's
+`filament_maps` instead; opening a programmatic manual map in the GUI is unverified. CLI
+thumbnails render uncoloured, so they prove nothing about paint.
 
-**Pitfalls hit on the first model.**
-- Flat-face heights: take them from a z histogram restricted to the region you mean. The hand's
-  handle top was z=-3.28; the -2.81 peak right next to it belonged to the pull rings.
-- Decorations near an edge get eaten by rim/seam bands: auto-place them with the `FaceField`
-  distance (slide until the whole shape clears the band + margin) instead of hand coordinates.
+**Pitfalls.**
+- Strokes narrower than ~3 mm print as two outline loops with a gap at 0.6 mm; below ~1.8 mm
+  only outlines. Dilate lettering ~0.5 mm before painting.
+- Decorations near an edge get eaten by rim or seam bands: auto-place them with the `FaceField`
+  distance (slide until the whole shape clears the band + margin), not by hand coordinates.
 - Vertex/centroid sampling misses a band thinner than the triangle containing it. Half-plane
   boundaries are safe (a crossing line always splits the vertices); thin bands need the
-  `varies` hook (thumb bands) or the forced subdivision of patterned faces (`force_edge`).
-- Collapse four identical children back into one leaf, or the strings bloat. The hand ended at
-  ~1 MB of paint per mesh, ~60 s to paint 145k triangles.
+  `varies` hook or forced subdivision of patterned faces (`force_edge`).
+- Collapse four identical children back into one leaf, or the strings bloat.
+- **Syncing filaments in Studio can merge painted colours.** The sync rewrites every painted
+  state to the printer's slot order by its own matching, and two project colours can land on one
+  slot (a silk gold went to silk red; the gold slot ended up unused, with no warning). After
+  Jonas syncs, compare per-state triangle counts before and after; to repair, remap the pre-sync
+  paint to the synced slot order (`painter.remap_states`) and write it into the synced file
+  (triangle order survives a Studio save). Best avoided by writing projects in the printer's
+  slot order with its colours, taken from a recently synced project.
 - **Paint on sloped faces can stall the slicer for an hour or more.** Studio projects every
   painted leaf triangle that is neither flat nor vertical onto the layers it spans
-  (`mmu_segmentation_top_and_bottom_layers`), unions the result and runs `opening_ex`; with
-  enough slivers, Clipper's `BuildIntersectList` runs single-threaded with no log output. The
-  Christmas cuff did this: 22 colour rows across the handle's rounded rails, whose triangles
-  are long strips spanning the whole handle, so each one was subdivided into ~60 fragments
-  (1.5 M leaves). It took 79 min to slice, and the GUI would stall the same way. Fix:
-  `cutmesh.py` cuts the mesh along the boundary planes, so each triangle lies in one row and is
-  painted whole by its centroid (`run_knit_cut.py`), and `write3mf.py` writes the new mesh when
-  the pickle carries `hand_V`/`hand_F`. That brought it to 52 s with an identical print and
-  cleaner rows. To diagnose a slow slice, run `sample <pid> 3` and read the busy thread, then
-  slice probe files that keep only one surface class's paint (flat top, flat bottom, sloped,
-  per part) on the idle cores.
+  (`mmu_segmentation_top_and_bottom_layers`), unions the result and runs `opening_ex`; with a
+  million or so slivers, Clipper's `BuildIntersectList` runs single-threaded with no log output,
+  and the GUI stalls the same way. The trigger is colour bands crossing long thin triangles on
+  curved or sloped faces (an extruded rail is often one triangle pair end to end), which the
+  painter shreds into tiny leaves. Fix: `cutmesh.py` along the band boundaries, then colour each
+  triangle whole from its centroid; a 79-minute slice dropped to under a minute with the same
+  print. Diagnose a slow slice with `sample <pid> 3` (read the busy thread), then slice probe
+  files that keep only one surface class's paint (flat top, flat bottom, sloped, per part) on
+  the idle cores.
 
-**Paint depth.** `mmu_segmented_region_max_width` (mm, 0 = unlimited, the default in his
-projects) limits how far a painted colour reaches into the part from the painted surface;
+**Paint depth.** `mmu_segmented_region_max_width` (mm, 0 = unlimited, the default in Jonas's
+projects) limits how far a painted colour reaches into the part from its surface;
 `mmu_segmented_region_interlocking_depth` alternates a shallower depth on every other layer so
-regions key into each other (ignored when 0, deeper than max width, or with beam
-interlocking). Setting max width ~2-3 mm saves accent filament on through-height parts; it
-does not reduce tool changes. ([Orca wiki](https://www.orcaslicer.com/wiki/print_settings/multimaterial/multimaterial_settings_advanced))
-
-**Measured H2C change time.** A forum stopwatch test put a colour change at ~40-45 s end to end
-(AMS rewind/feed + hotend swap + prime tower), with the hotend swap itself under ~14 s
-([forum](https://forum.bambulab.com/t/h2c-vortex-toolhead-change-times/241465)). Purge-free
-only while every filament has its own hotend. Studio's estimate on the hand was ~60 s/change.
+regions key into each other (ignored when 0, deeper than max width, or with beam interlocking)
+([Orca wiki](https://www.orcaslicer.com/wiki/print_settings/multimaterial/multimaterial_settings_advanced)).
+With 0, Studio splits each layer's interior among the colours of the nearest walls, so a dark
+part's colour can fill the core right under a light top skin and tint it. 3 mm keeps colours near
+their surfaces and leaves the core in the object's filament, for a few minutes of print time and
+the same number of tool changes; set it with `project3mf.py --paint-depth 3`.
 
 **Other routes (web search 2026-12-07), and why direct paint won.**
 - OBJ with per-vertex colours (`v x y z r g b`): Studio's import shows an "Import Color" dialog

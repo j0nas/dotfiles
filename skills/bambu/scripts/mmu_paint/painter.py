@@ -120,6 +120,38 @@ def decode(hexstr):
     return r
 
 
+def remap_states(hexstr, mapping):
+    """Rewrite the leaf states of a paint string ({old: new}, unlisted states kept), leaving
+    the split structure untouched. Repairs paint after a filament reorder or a Studio sync."""
+    nibs = [int(c, 16) for c in reversed(hexstr)]
+    out, i = [], 0
+
+    def node():
+        nonlocal i
+        code = nibs[i]
+        i += 1
+        if code & 3:
+            out.append(code)
+            for _ in range((code & 3) + 1):
+                node()
+            return
+        if code & 0b1100 == 0b1100:
+            n, num = nibs[i], 0
+            i += 1
+            while n == 15:
+                num += 1
+                n = nibs[i]
+                i += 1
+            st = n + 15 * num + 3
+        else:
+            st = code >> 2
+        out.extend(leaf_nibbles(mapping.get(st, st)))
+
+    node()
+    assert i == len(nibs)
+    return to_hex(out)
+
+
 # ---------- 2D masks + distance fields for flat faces ----------
 
 @numba.njit(cache=True)
@@ -168,3 +200,21 @@ class FaceField:
         i = np.clip(ij[:, 0], 0, self.W - 1)
         j = np.clip(ij[:, 1], 0, self.H - 1)
         return self.D[j, i]
+
+
+def paint_mesh(V, F, design, varies=None, force_edge=2.0, min_edge=0.3):
+    """Paint every triangle. design.classify(t) -> (ctx, patterned); design.color(points, ctx) ->
+    states. Returns the paint_color strings (file order, "" = unpainted), and the leaf triangles
+    with their states for previews (render LV with faces arange(len(LV)).reshape(-1, 3))."""
+    P = Painter(design.color, force_edge=force_edge, min_edge=min_edge, varies=varies)
+    strings = [""] * len(F)
+    lv, lc = [], []
+    for t in range(len(F)):
+        ctx, patterned = design.classify(t)
+        nib, leaves = P.paint(V[F[t]], ctx, patterned)
+        if not (len(leaves) == 1 and leaves[0][1] == 0):
+            strings[t] = to_hex(nib)
+        for q, st in leaves:
+            lv.append(q)
+            lc.append(st)
+    return strings, np.concatenate(lv).reshape(-1, 3), np.array(lc)
