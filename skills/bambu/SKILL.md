@@ -366,6 +366,11 @@ dict of slot roles (mechanism, fingertips and rings per finger, hazard pair, opt
 thumb bands), painted and rendered as a contact sheet (3/4, palm side, top, thumb, greyscale,
 detail). Separate paint for the mirrored left-hand mesh (`hand_left`) lets a stencil read correctly
 on both hands. Prefer this layout for new models: roles per part, then a few surface graphics.
+`knit.py` + `run_knit.py` + `preview_knit.py`/`sheet_knit.py` are round three (Christmas): every
+pattern on one stitch grid, charts as arrays (eight-petal rose generator), regions per face
+(back, wall, palm side, cuff, finger tops), `Outline` = arc-length stitch columns around a
+silhouette for wall patterns, whole-stitch placement near edges, and a stocking thumb with
+arc-length columns around its cross-section plus heel/toe regions along the foot axis.
 Run (scripts are written for the hand; `design.py` + the mesh names in `run.py`/`write3mf.py`
 are the model-specific parts): copy the folder to the scratchpad, `uv venv && uv pip install
 numpy scipy numba pillow`, unzip the 3MF to `orig/` beside it (or `MMU_SRC=`), then
@@ -405,6 +410,19 @@ uncoloured, so they prove nothing about paint.
   `varies` hook (thumb bands) or the forced subdivision of patterned faces (`force_edge`).
 - Collapse four identical children back into one leaf, or the strings bloat. The hand ended at
   ~1 MB of paint per mesh, ~60 s to paint 145k triangles.
+- **Paint on sloped faces can stall the slicer for an hour or more.** Studio projects every
+  painted leaf triangle that is neither flat nor vertical onto the layers it spans
+  (`mmu_segmentation_top_and_bottom_layers`), unions the result and runs `opening_ex`; with
+  enough slivers, Clipper's `BuildIntersectList` runs single-threaded with no log output. The
+  Christmas cuff did this: 22 colour rows across the handle's rounded rails, whose triangles
+  are long strips spanning the whole handle, so each one was subdivided into ~60 fragments
+  (1.5 M leaves). It took 79 min to slice, and the GUI would stall the same way. Fix:
+  `cutmesh.py` cuts the mesh along the boundary planes, so each triangle lies in one row and is
+  painted whole by its centroid (`run_knit_cut.py`), and `write3mf.py` writes the new mesh when
+  the pickle carries `hand_V`/`hand_F`. That brought it to 52 s with an identical print and
+  cleaner rows. To diagnose a slow slice, run `sample <pid> 3` and read the busy thread, then
+  slice probe files that keep only one surface class's paint (flat top, flat bottom, sloped,
+  per part) on the idle cores.
 
 **Paint depth.** `mmu_segmented_region_max_width` (mm, 0 = unlimited, the default in his
 projects) limits how far a painted colour reaches into the part from the painted surface;

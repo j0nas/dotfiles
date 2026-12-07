@@ -1,5 +1,6 @@
 """Write the painted project: copy every original entry, inject paint_color into the four
-mesh files, and set display colours for the five filament slots."""
+mesh files, and set display colours for the five filament slots. If the pickle carries
+hand_V/hand_F (a re-triangulated hand, cutmesh.py), the hand meshes are rewritten with it."""
 import sys, zipfile, pickle, re, json
 
 SRC = sys.argv[1]
@@ -23,6 +24,22 @@ def inject(data, strings):
             k += 1
     assert k == len(strings), (k, len(strings))
     return b"\n".join(lines)
+
+
+HAND_FILES = ("3D/Objects/object_1.model", "3D/Objects/object_3.model")
+
+
+def remesh(data, V, F, strings):
+    """Replace the <vertices> and <triangles> blocks; everything else stays byte-identical."""
+    txt = data.decode()
+    i0, i1 = txt.index("<vertices>"), txt.index("</vertices>")
+    j0, j1 = txt.index("<triangles>"), txt.index("</triangles>")
+    ind = "\n     "
+    verts = "".join(f'{ind}<vertex x="{x:.7f}" y="{y:.7f}" z="{z:.7f}"/>' for x, y, z in V)
+    tris = "".join(f'{ind}<triangle v1="{a}" v2="{b}" v3="{c}"' + (f' paint_color="{s}"' if s else "") + "/>"
+                   for (a, b, c), s in zip(F, strings))
+    out = txt[:i0 + 10] + verts + "\n    " + txt[i1:j0 + 11] + tris + "\n    " + txt[j1:]
+    return out.encode()
 
 
 def recolor(data):
@@ -52,10 +69,13 @@ def recolor(data):
 
 
 zin = zipfile.ZipFile(SRC)
+N_HAND = zin.read("3D/Objects/object_1.model").count(b"<triangle ")
 with zipfile.ZipFile(DST, "w", zipfile.ZIP_DEFLATED) as zout:
     for info in zin.infolist():
         data = zin.read(info.filename)
-        if info.filename in MESH:
+        if info.filename in HAND_FILES and "hand_V" in paint:
+            data = remesh(data, paint["hand_V"], paint["hand_F"], MESH[info.filename])
+        elif info.filename in MESH:
             data = inject(data, MESH[info.filename])
         elif info.filename == "Metadata/project_settings.config" and COLORS:
             data = recolor(data)
@@ -64,6 +84,9 @@ with zipfile.ZipFile(DST, "w", zipfile.ZIP_DEFLATED) as zout:
             t = t.replace('<metadata key="filament_map_mode" value="Auto For Flush"/>', '<metadata key="filament_map_mode" value="Manual"/>')
             t = t.replace('<metadata key="filament_maps" value="1 1 1 1 1"/>', '<metadata key="filament_maps" value="1 2 2 2 2"/>')
             assert 'value="1 2 2 2 2"' in t and 'value="Manual"' in t
+            if "hand_F" in paint:  # face counts of the two hand objects
+                assert t.count(f'face_count="{N_HAND}"') == 4, N_HAND
+                t = t.replace(f'face_count="{N_HAND}"', f'face_count="{len(paint["hand_F"])}"')
             data = t.encode()
         zout.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED)
 print("wrote", DST)

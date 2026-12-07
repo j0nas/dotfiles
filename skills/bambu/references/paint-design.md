@@ -75,6 +75,38 @@ red across the fingers). Every boundary was a part boundary, the knuckle-housing
 face or a thumb height band. Fewer colours also printed faster: 4h28 for three colours against
 5h25 for the first five-colour design. Jonas's pick is not known yet; record it here when it is.
 
+## Themed and intricate schemes (round three: Christmas, "Selbu")
+
+Jonas asked for a Christmas version with intricate patterns, print time no object, and five
+named filaments (silk red, pearl white, navy glitter, magic green, silk gold). What worked:
+
+- **Look for the theme in the object's own shapes.** The hand's palm outline is a mitten and
+  the thumb is a stocking, so the theme became Norwegian Selbu knitwear instead of generic
+  Christmas graphics (snowflakes, candy canes, holly). Nutcracker and tartan were weaker because
+  nothing on the hand asks for them.
+- **One grid unifies many motifs.** Every pattern sits on one stitch grid (3.0 x 2.7 mm, about
+  the 1.1:1 of real colourwork): rose, lice dots, lattice, side-seam checks, cuff rows,
+  stocking bands. Different motifs per zone read as one garment because they share the grid
+  and the colour rule. Charts are drawn the way knitters draw them, in code (`knit.py`).
+- **Dark ground, light pattern.** With three darks (red, navy, green) and two lights (white,
+  gold), every knitted area pairs one dark with one light, and no two darks touch without a
+  light row between. That is Fair Isle practice and it satisfies the value-contrast rule.
+- **Each colour gets a job.** Red ground, white pattern yarn, navy mechanism (knuckle housing,
+  links, plates), green cuff, gold pull rings plus the cuff's pin rows.
+- **Whole stitches only near edges.** Isolated motifs (lice dots) are placed only where the
+  whole stitch fits at least 2.6 mm inside the silhouette; a stitch cut by a fillet reads as
+  a sliver.
+- **Walls take patterns well.** On vertical walls, row boundaries fall on layer lines and
+  column boundaries follow the perimeter precisely, so checks print crisply. Index columns by
+  arc length around the outline (`Outline` in `knit.py`), not by angle or x/y.
+- Critique from renders, round by round: a white band with checks on the wall read as a film
+  strip (one check row between plain rows reads as a seam); five colours in one-row cuff
+  stripes read as a cracker (green with a gold row every fourth reads calm); dotted fingertips
+  read as dice (white tips, like the stocking toe, were the "remove one thing").
+- Cost: 6h57 and 232 tool changes for both hands and thumbs, 146 g of filament. Colour bands
+  across curved surfaces need the mesh cut along them first (see the slicer-stall pitfall in
+  SKILL.md).
+
 ## Process
 
 1. Brief: subject, job, vernacular, the filaments available.
