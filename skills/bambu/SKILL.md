@@ -394,8 +394,8 @@ purge-free only while every filament has its own hotend.
 **CLI gotchas.** Manual filament map in the project (`filament_map_mode` "Manual") segfaults
 the CLI (exit 139, `CLI::run`) unless you also pass `--filament-map-mode Manual --filament-map
 "1,2,2,2,2"` (it reads `filament_map` from CLI-only config). The GUI reads the plate's
-`filament_maps` instead; opening a programmatic manual map in the GUI is unverified. CLI
-thumbnails render uncoloured, so they prove nothing about paint.
+`filament_maps` instead, and opens a programmatic manual map fine (Studio 02.09; it survives a
+filament sync and save). CLI thumbnails render uncoloured, so they prove nothing about paint.
 
 **Pitfalls.**
 - Strokes narrower than ~3 mm print as two outline loops with a gap at 0.6 mm; below ~1.8 mm
