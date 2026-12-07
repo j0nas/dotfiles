@@ -39,6 +39,7 @@ Scripts match as .chezmoiscripts/<name without run_* and .tmpl>. */}}
 .chezmoiscripts/disable-spotlight-indexing.sh
 .chezmoiscripts/install-fusion-mcp.sh
 .chezmoiscripts/install-hueforge.sh
+.chezmoiscripts/install-solidcraft-mcp.sh
 .chezmoiscripts/setup-android-emulator.sh
 .chezmoiscripts/setup-notunes.sh
 .claude/skills/bambu

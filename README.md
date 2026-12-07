@@ -26,7 +26,7 @@ What the script can't do:
 3. Log out and back in. Key repeat and the Spaces setting only apply then.
 4. Sign in: `claude` (then `/login`), iCloud (the Obsidian vault comes with it, plugins included), Brave and the other apps.
 5. Secrets (`~/.claude/secrets`) are skipped on a Mac that can't decrypt them. To add this one, run `ssh-keygen -t ed25519` and follow the header of `.age-recipients` on a Mac that can.
-6. Personal Macs: Fusion 360 comes from Autodesk and HueForge from its store; `chezmoi apply` then adds the Fusion add-in and installs HueForge from the zip in `~/Downloads`.
+6. Personal Macs: Fusion 360 comes from Autodesk and HueForge from its store; `chezmoi apply` then adds the Fusion add-in and installs HueForge from the zip in `~/Downloads`. In SolidCraft, tick Preferences → Assistant → "Let AI agents connect" so Claude drives the open window instead of a headless session.
 7. Personal Macs, Epson ET-8550: install the Drivers and Utilities Combo Package from [epson.com](https://epson.com/Support/Printers/All-In-Ones/ET-Series/Epson-ET-8550/s/SPT_C11CJ21201). Epson's CDN blocks scripts. AirPrint alone breaks ICC profiles and custom paper sizes, and Epson Print Layout needs the driver.
 8. The Mac at the G9 desk: `dot_config/g9-desk/README.md`.
 

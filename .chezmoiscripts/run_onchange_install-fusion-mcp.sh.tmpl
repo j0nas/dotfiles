@@ -42,10 +42,9 @@ fi
 
 # MCP registration. Remove-then-add so a changed pin actually updates the
 # stored command (`claude mcp add` errors on duplicate and would keep the old
-# one). `|| true` on remove keeps first runs idempotent.
-if command -v claude &>/dev/null; then
-  claude mcp remove --scope user fusion360 >/dev/null 2>&1 || true
-  claude mcp add --scope user fusion360 -- \
-    uvx --from "git+${FUSION_MCP_REPO}@${FUSION_MCP_SHA}" \
-    fusion360-mcp-server --mode socket
-fi
+# one). `|| true` on remove keeps first runs idempotent. Without `claude` on
+# PATH this fails, so the run isn't marked done.
+claude mcp remove --scope user fusion360 >/dev/null 2>&1 || true
+claude mcp add --scope user fusion360 -- \
+  uvx --from "git+${FUSION_MCP_REPO}@${FUSION_MCP_SHA}" \
+  fusion360-mcp-server --mode socket

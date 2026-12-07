@@ -1,0 +1,23 @@
+#!/bin/bash
+set -e
+
+# SolidCraft MCP (solidcraft.io, docs.solidcraft.io/guide/mcp.html). Lets Claude
+# Code model in SolidCraft: `solidcraft-cli mcp` speaks MCP over stdio. The
+# `solidcraft` cask (.chezmoidata.yaml) bundles that CLI inside the app, so the
+# server is registered against it directly: it is always the app's own version,
+# and nothing else is downloaded. (`uvx solidcraft mcp`, the documented
+# alternative, fetches its own 240 MB copy of the CLI on first run, which
+# outlasts Claude's 30 s connect timeout.)
+#
+# Auto mode: the server bridges to the running app when Preferences -> Assistant
+# -> "Let AI agents connect" is on, and otherwise runs a headless session. That
+# toggle lives in the app and has to be ticked once by hand.
+#
+# Sorts after install-packages (the cask) and install-claude-code (`claude mcp
+# add` needs `claude` on PATH; without it this fails, so it isn't marked done).
+# Remove-then-add so a changed command replaces the stored one; `|| true` keeps
+# first runs idempotent.
+
+claude mcp remove --scope user solidcraft >/dev/null 2>&1 || true
+claude mcp add --scope user solidcraft -- \
+  /Applications/SolidCraft.app/Contents/MacOS/solidcraft-cli mcp
