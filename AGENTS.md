@@ -10,7 +10,7 @@ Each script and config explains itself in its header; this file holds what spans
 - **No model IDs**: refer to Claude models by alias (`opus`, `sonnet`, `haiku`, `fable`). `modelSettings` in `Claude-settings.json` accepts aliases too, though its docs only show IDs.
 - **This repo is public.** Nothing goes in that shouldn't be read by anyone.
 - **Naming**: `dot_` prefix, `.tmpl` only where something is templated. Repo-only files are listed in `.chezmoiignore`, whose patterns match **target** paths (`validate` checks).
-- **Shared data**: `.chezmoi.toml.tmpl` (`name`, `email`, and the machine facts init asks once: `profile`, `work_email`, `g9_desk`; re-run `chezmoi init` after editing) and `.chezmoidata.yaml` (package and extension lists). Read an asked fact with `get . "<key>"` or `hasKey`, since a Mac initialised before it was added lacks the key.
+- **Shared data**: `.chezmoi.toml.tmpl` (`name`, `email`, the machine facts init asks once, `profile` and `work_email`, and `g9_desk`; re-run `chezmoi init` after editing) and `.chezmoidata.yaml` (package and extension lists). Read an asked fact with `get . "<key>"` or `hasKey`, since a Mac initialised before it was added lacks the key.
 - **All aliases** go in `dot_config/zsh/aliases.zsh`.
 
 ## Scripts
@@ -31,7 +31,7 @@ Each script and config explains itself in its header; this file holds what spans
   - a `modify_` template that sets only the managed keys over the live file (Claude Code's settings, `obsidian.json`), or
   - a symlink to a repo-only file the app writes into, so its changes land here as a diff (`Code-settings.json`, `Tinycast-settings.json`). `/dotfiles` commits those.
 - **Profiles**: `profile` is `personal` or `work` (the default). A work Mac gets only what's shared, so anything added is shared unless listed as personal: packages under `personal:` in `.chezmoidata.yaml`, files, scripts and Claude skills/commands/rules in the profile block of `.chezmoiignore`, Claude settings in `Claude-settings.personal.json`. Behaviour that differs is an `eq (get . "profile") "personal"` in the template (brew cleanup, git email). Moving a line out of a personal list brings that thing to work Macs; that's the expected way to grow the work setup.
-- **Desk roles**: hardware tied to one desk is a self-contained dir gated on a boolean init asks, read as `(and (hasKey . "<flag>") .<flag>)`, independent of the profile. Current: `g9_desk` → `dot_config/g9-desk/` (its README is the runbook).
+- **Desk roles**: hardware tied to one desk is a self-contained dir gated on a boolean in `.chezmoi.toml.tmpl`, derived from the hash of the Mac's hardware UUID and read as `(and (hasKey . "<flag>") .<flag>)`, independent of the profile. Current: `g9_desk` → `dot_config/g9-desk/` (its README is the runbook).
 - **Retiring a managed file**: `git rm` the source and add an empty `remove_<target name>` beside it; deleting the source alone leaves the target on every Mac. Drop the tombstone once all have applied. A tool dropped from mise's config needs nothing: the converge prunes it.
 
 ## Claude Code

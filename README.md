@@ -10,11 +10,10 @@ Personal macOS config.
 
 Run it exactly like that: piped into bash, Homebrew's installer has no terminal to ask for the password in. It installs Homebrew (and with it Apple's command line tools), age and mise, then applies this repo. It is safe to run again.
 
-The first run asks three questions and remembers the answers (`chezmoi edit-config` changes them):
+The first run asks two questions and remembers the answers (`chezmoi edit-config` changes them):
 
 - **Profile**: `personal` gets everything. `work` leaves out the personal apps, scripts, Claude skills and rules, and personal settings: Claude Code's bypass-permissions mode, Spotlight turned off, and the weekly uninstall of undeclared Homebrew packages. The personal lists are `personal:` in `.chezmoidata.yaml` and the profile block in `.chezmoiignore`; moving a line out of them brings that item to every Mac.
 - **Work email** (work only): the global git email. The dotfiles repo keeps the personal one.
-- **G9 desk**: whether this Mac drives the G9 monitor (`dot_config/g9-desk/README.md`).
 
 ### New Mac checklist
 

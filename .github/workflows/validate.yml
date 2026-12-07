@@ -58,7 +58,6 @@ jobs:
           chezmoi init --source "$PWD" --apply=false
           --promptChoice "Profile for this Mac=work"
           --promptString "Work email for git commits=you@work.example"
-          --promptBool "Is this the Mac at the G9 desk=false"
 
       - name: Validate
         run: ./.githooks/validate

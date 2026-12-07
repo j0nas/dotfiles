@@ -1,16 +1,22 @@
-{{- /* Machine facts, asked once at `chezmoi init` and kept in
-~/.config/chezmoi/chezmoi.toml: a later init reuses the answers (change one with
-`chezmoi edit-config`). An init without a terminal stops at the first question it
-can't answer; CI pre-seeds the answers or passes them as --promptChoice,
---promptBool and --promptString flags, whose keys are the question texts below.
+{{- /* Machine facts resolved at `chezmoi init` (re-run init after editing this
+file) and kept in ~/.config/chezmoi/chezmoi.toml.
+
+profile and work_email are asked once; a later init reuses the answers (change one with `chezmoi
+edit-config`). An init without a terminal stops at the first question it can't
+answer; CI pre-seeds the answers or passes them as --promptChoice and
+--promptString flags, whose keys are the question texts below.
 
 profile: "personal" gets everything; "work" leaves out what's listed as personal
 in .chezmoidata.yaml (packages) and .chezmoiignore (files, scripts, skills), and
 the personal behaviour switched on `profile` (Claude-settings.personal.json,
 brew cleanup, git email). The default is work, so a Mac nobody classified gets
-nothing personal. */ -}}
+nothing personal.
+
+Derived: hwid is the SHA-256 of the Mac's hardware UUID — stable across renames,
+unlike the hostname (macOS appends "-2" on a network name clash, which would
+silently switch a desk role off); only the hash is committed. */ -}}
 {{- $profile := promptChoiceOnce . "profile" "Profile for this Mac" (list "personal" "work") "work" -}}
-{{- $g9 := promptBoolOnce . "g9_desk" "Is this the Mac at the G9 desk" false -}}
+{{- $hwid := output "ioreg" "-rd1" "-c" "IOPlatformExpertDevice" | regexFind `"IOPlatformUUID" = "[^"]+"` | regexFind "[0-9A-Fa-f-]{36}" | sha256sum -}}
 # Encrypt with age, using your existing SSH key as the identity. Recipients
 # (other machines authorized to decrypt) live in .age-recipients at the
 # repo root — see header of that file for how to add/revoke a machine.
@@ -24,9 +30,11 @@ encryption = "age"
     # Global git email on this Mac; the dotfiles repo keeps the personal one.
     work_email = {{ promptStringOnce . "work_email" "Work email for git commits" | quote }}
 {{- end }}
-    # Desk roles: true only on the Mac physically at that desk (gate on these,
-    # never on the OS or profile). dot_config/g9-desk/README.md is the runbook.
-    g9_desk = {{ $g9 }}
+    # Desk roles: true only on the machine physically at that desk (gate on
+    # these, never on the OS or profile), keyed on the hardware-UUID hash above.
+    # Moving a role to another Mac: dot_config/g9-desk/README.md has the
+    # one-liner that prints its hash.
+    g9_desk = {{ eq $hwid "8de4d783570e59d995cfe3b7243f4d7c4c304ef6c6bab6db67d4a4dbd0a34fa8" }}
 
 [git]
     autoCommit = true

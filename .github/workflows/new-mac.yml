@@ -49,7 +49,7 @@ jobs:
           PROFILE: ${{ matrix.profile }}
         run: |
           mkdir -p ~/.config/chezmoi
-          printf '[data]\n    profile = "%s"\n    work_email = "you@work.example"\n    g9_desk = false\n' \
+          printf '[data]\n    profile = "%s"\n    work_email = "you@work.example"\n' \
             "$PROFILE" > ~/.config/chezmoi/chezmoi.toml
 
       # The token only lifts GitHub's rate limit for mise's downloads.
