@@ -1,6 +1,6 @@
 ---
 name: bambu
-description: Work with Bambu Studio projects, generate 3MF files, and manage 3D printing workflows for the H2C printer. Triggers on "3MF", "Bambu Studio", "H2C", "3D print", "filament swatch", "STL".
+description: Work with Bambu Studio projects, generate 3MF files, multi-colour paint models, and manage 3D printing workflows for the H2C printer. Triggers on "3MF", "Bambu Studio", "H2C", "3D print", "filament swatch", "STL", "paint", "multicolor", "color scheme".
 user-invocable: true
 allowed-tools: Bash, Read, Write, Edit, Grep, Glob
 ---
@@ -19,6 +19,12 @@ Jonas has a **Bambu Lab H2C** (dual nozzle, tool changer, 0.4mm default nozzle).
 | Max bed temp                       | 120 C                 |
 | Active chamber heating             | 65 C                  |
 | Multi-color                        | 6-color via AMS 2 PRO |
+
+Jonas's actual setup (from a synced project, 2026-12): left nozzle = one fixed filament (no
+AMS); right nozzle = one 4-slot AMS + Vortek hotend rack. Hotend inventory
+(`extruder_nozzle_diameter`): left 0.6 HF; rack 0.2 Std, 0.6 HF x3, 0.8 HF. Current prints use
+the 0.6 nozzle profile. So 5 colour slots, and with 0.6 one rack hotend is shared by two AMS
+filaments (purge returns for that pair).
 
 ## Tool paths
 
@@ -326,6 +332,103 @@ Studio takes its backward-compat path (extruder count from `nozzle_diameters`, s
 `MultiNozzleUtils.cpp` nozzle-list builder). Verified: PETG 0.6 High Flow file then loads.
 Also: Studio 02.08 frequently crashes ON QUIT (malloc "pointer being freed was not allocated")
 — ignore shutdown .ips reports when counting load-crash evidence.
+
+## Multi-colour painting a model programmatically (verified 2026-12-07, Studio 02.09.02.62)
+
+Jonas's colour setup: one fixed filament on the LEFT nozzle + one AMS (4 slots) on the RIGHT
+nozzle = 5 slots. The right side has a hotend rack (3 x 0.6 HF besides a 0.2 and 0.8), so
+right-side swaps are hotend changes, not purges. `filament_map` values: 1 = left, 2 = right.
+
+**Format.** Studio's paint brush writes `paint_color="<hex>"` on each `<triangle>` in
+`3D/Objects/object_N.model` (TriangleSelector bitstream, `bbs_3mf.cpp` MMU_SEGMENTATION_ATTR).
+Nibbles are written in reverse (last hex char = first nibble), bits LSB-first:
+- unsplit leaf, state s: s<3 -> one nibble `s<<2` (s=1 "4", s=2 "8"); s>=3 -> nibble `0b1100`
+  then `s-3` -> "0C" (3), "1C" (4), "2C" (5). State = filament slot; 0/absent = object's filament.
+- split: nibble `split_sides | special_side<<2`; 4-way split is `3`, children follow in REVERSE
+  order c3,c2,c1,c0 with c0=(v0,m01,m20) c1=(m01,v1,m12) c2=(m12,v2,m20) c3=(m01,m12,m20)
+  (`TriangleSelector::perform_split` case 3). Arbitrary depth loads fine, so patterns on big flat
+  triangles are done by recursive subdivision.
+- Triangle order = file order (no reindexing on load). Mirrored instances share the mesh paint.
+
+**Tooling** in `scripts/mmu_paint/` (uv venv: numpy scipy numba pillow): `meshlib.py` (parse
+object .model, connected components = print-in-place parts, numba z-buffer renderer for
+previews), `painter.py` (encoder + decoder self-check, adaptive subdivision, `FaceField` =
+rasterised flat face + inside-distance for inset rims/seams), `design.py` (example: roles per
+component + flat-face patterns: rim/seam inset, chevrons, hex core, hazard stripes, per-height
+bands), `run.py` -> `preview.py` -> `write3mf.py` (injects attributes into a copy of the
+original zip, sets display colours + `filament_map`). `gcode_view.py`/`gcode_render.py` render
+the sliced G-code top view by filament: the real check that a pattern survives the nozzle.
+Run (scripts are written for the hand; `design.py` + the mesh names in `run.py`/`write3mf.py`
+are the model-specific parts): copy the folder to the scratchpad, `uv venv && uv pip install
+numpy scipy numba pillow`, unzip the 3MF to `orig/` beside it (or `MMU_SRC=`), then
+`python run.py && python preview.py full && python write3mf.py in.3mf out.3mf
+"#c1,#c2,#c3,#c4,#c5" paint_full.pkl`. `VARIANT=lean` shows how to keep design variants.
+
+**Workflow that worked** (4-finger mechanical hand, ~145k tris): unzip; connected components
+to name parts; render top/bottom views with an mm grid; find flat faces by normal + z
+histogram (top skins are where cheap detail goes); design; render; slice with the CLI; read
+per-layer tool changes from the G-code (`; Z_HEIGHT:` + `M620 S<n>A`); render G-code.
+
+**Cost model (measured).** The slice time is driven by how many filaments share a LAYER,
+not by area. Each layer with k colours costs ~k-1 changes; on this H2C setup a change averaged
+~60 s (incl. prime tower). Single colour 3h29 -> painted 5h25 (120 changes). Rules:
+- Keep at most 3 colours through the full height of a part (left + 2 right); put fine
+  detail (4th/5th colours) on top skins, bottom (first) layers, or horizontal bands.
+- Tall single parts (the thumb) printed alone in upper layers: colour by height bands ->
+  one change per band, not per layer.
+- Dropping the 3rd through-height colour only saved 22 min (90 vs 120 changes): the
+  left/right switch is not free either. Don't sacrifice the design for it.
+- 0.6 nozzle: lines < ~1.8 mm print as outlines only; keep strokes >= 2 mm.
+
+**CLI gotchas.** Manual filament map in the project (`filament_map_mode` "Manual") segfaults
+the CLI (exit 139, `CLI::run`) unless you also pass `--filament-map-mode Manual --filament-map
+"1,2,2,2,2"` (it reads `filament_map` from CLI-only config). The GUI path differs (it reads the
+plate's `filament_maps`, which Studio writes itself when a user picks manual grouping) but
+opening such a file in the GUI was NOT verified on 2026-12-07. CLI thumbnails render
+uncoloured, so they prove nothing about paint.
+
+**Pitfalls hit on the first model.**
+- Flat-face heights: take them from a z histogram restricted to the region you mean. The hand's
+  handle top was z=-3.28; the -2.81 peak right next to it belonged to the pull rings.
+- Decorations near an edge get eaten by rim/seam bands: auto-place them with the `FaceField`
+  distance (slide until the whole shape clears the band + margin) instead of hand coordinates.
+- Vertex/centroid sampling misses a band thinner than the triangle containing it. Half-plane
+  boundaries are safe (a crossing line always splits the vertices); thin bands need the
+  `varies` hook (thumb bands) or the forced subdivision of patterned faces (`force_edge`).
+- Collapse four identical children back into one leaf, or the strings bloat. The hand ended at
+  ~1 MB of paint per mesh, ~60 s to paint 145k triangles.
+
+**Design process.** Jonas loved that patterns are possible but said the first design "needs
+some work". Next time: show renders of two or three directions (palette roles + motif) and let
+him pick or redirect before writing the 3MF, then iterate. Ask what he plans to load.
+
+**Paint depth.** `mmu_segmented_region_max_width` (mm, 0 = unlimited, the default in his
+projects) limits how far a painted colour reaches into the part from the painted surface;
+`mmu_segmented_region_interlocking_depth` alternates a shallower depth on every other layer so
+regions key into each other (ignored when 0, deeper than max width, or with beam
+interlocking). Setting max width ~2-3 mm saves accent filament on through-height parts; it
+does not reduce tool changes. ([Orca wiki](https://www.orcaslicer.com/wiki/print_settings/multimaterial/multimaterial_settings_advanced))
+
+**Measured H2C change time.** A forum stopwatch test put a colour change at ~40-45 s end to end
+(AMS rewind/feed + hotend swap + prime tower), with the hotend swap itself under ~14 s
+([forum](https://forum.bambulab.com/t/h2c-vortex-toolhead-change-times/241465)). Purge-free
+only while every filament has its own hotend. Studio's estimate on the hand was ~60 s/change.
+
+**Other routes (web search 2026-12-07), and why direct paint won.**
+- OBJ with per-vertex colours (`v x y z r g b`): Studio's import shows an "Import Color" dialog
+  that quantises to N filaments ([wiki](https://wiki.bambulab.com/en/software/bambu-studio/import_obj)).
+  Textures/MTL are ignored, so bake textures to vertex colours first (Blender). Good for
+  organic, texture-driven colouring of a model you start fresh; resolution is limited by mesh
+  density and it creates a new project rather than painting an existing one.
+- Standard 3MF colour groups/materials from other tools load as "geometry only" in Studio.
+- Third-party tools: [pimpmy3mf](https://github.com/jjjrmy/pimpmy3mf) (images to painted
+  Bambu projects via the Studio CLI), [ColorSplit3mf](https://github.com/mocsy/ColorSplit3mf)
+  (split painted 3MF per colour), PrintPal's commercial painter/OBJ converter, and a
+  [paint_color decoding write-up](https://dev.to/bubudong/how-bambu-studio-stores-multi-color-painting-in-a-3mf-decoding-paintcolor-in-the-browser-20n7).
+  Some third-party descriptions of the encoding disagree; trust the TriangleSelector source above
+  (validated by slicing: all five slots used in the expected amounts).
+- For an existing Bambu project with crisp geometric patterns, writing `paint_color` directly
+  keeps every project setting and gives sub-triangle detail; nothing found beats it.
 
 ## OpenSCAD notes
 
