@@ -109,7 +109,7 @@ Components use `p:UUID`, `p:path`. Build items use `p:UUID`.
 
 Each top-level object in `3dmodel.model` has `<components>` referencing mesh parts in an object file. Each part gets its own extruder assignment in `model_settings.config`.
 
-Number mesh and object ids uniquely across the whole package: Studio resolves a component's `objectid` globally and ignores `p:path`, so per-object model files that each reuse mesh ids 1 and 2 all load the first file's meshes (verified 02.09, 2026-12). Per-object overrides (`enable_support`, `brim_type`, `wall_loops`, `layer_height`) go as `<metadata key=... value=.../>` in the object's block.
+Number mesh and object ids uniquely across the whole package: Studio resolves a component's `objectid` globally and ignores `p:path`, so per-object model files that each reuse mesh ids 1 and 2 all load the first file's meshes (verified 02.09, 2026-12). Per-object overrides (`enable_support`, `brim_type`, `wall_loops`, `layer_height`) go as `<metadata key=... value=.../>` in the object's block. A `<part id>` in model_settings.config must be that mesh's object id (the component's `objectid`), not a 1-based index: otherwise Studio drops the part's settings without a warning and prints every part in the object's filament (verified 02.09, 2026-12). To add objects to a project Jonas saved, insert them and copy every other package file byte for byte, so his settings survive.
 
 ```xml
 <!-- In model_settings.config -->
