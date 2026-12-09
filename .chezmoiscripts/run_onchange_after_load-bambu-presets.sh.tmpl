@@ -1,0 +1,20 @@
+#!/bin/bash
+set -e
+
+# Load the Bambu Studio preset agent now, so it doesn't wait for the next login. The
+# plist header explains the agent; the patch script's header explains the values.
+#
+# run_onchange: keyed on the plist and the script, so a change to either reloads the
+# agent, and its RunAtLoad applies the new values at once.
+# plist: {{ include "private_Library/LaunchAgents/com.jonas.bambu.presets.plist.tmpl" | sha256sum }}
+# script: {{ include "skills/bambu/scripts/patch_system_presets.py" | sha256sum }}
+# _after_: runs once the plist target is already written.
+
+agent="{{ .chezmoi.homeDir }}/Library/LaunchAgents/com.jonas.bambu.presets.plist"
+label="com.jonas.bambu.presets"
+
+# Idempotent reload: bootout is a no-op the first time. RunAtLoad patches straight away;
+# the script exits quietly when Bambu Studio isn't installed.
+echo "==> Loading Bambu Studio preset agent (re-patches on profile updates)"
+launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
+launchctl bootstrap "gui/$(id -u)" "$agent"

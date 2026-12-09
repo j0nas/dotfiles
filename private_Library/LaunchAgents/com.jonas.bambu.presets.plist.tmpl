@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Re-apply Jonas's filament defaults to Bambu Studio's system presets whenever Studio
+     rewrites them. Studio replaces its system profile folder on every Bambu profile
+     update (and when a newer app copies its bundled profiles in), which reverts the
+     High Flow volumetric speeds and 60 °C PLA bed that the script writes; the script
+     header explains why they live there. WatchPaths makes launchd start the script on
+     that change (an event, not polling); RunAtLoad covers login and anything missed
+     while the agent wasn't loaded. Loaded for the current session by
+     run_onchange_after_load-bambu-presets. Personal Macs only (.chezmoiignore). -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.jonas.bambu.presets</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/bin/python3</string>
+		<string>{{ .chezmoi.homeDir }}/.claude/skills/bambu/scripts/patch_system_presets.py</string>
+	</array>
+	<key>WatchPaths</key>
+	<array>
+		<string>{{ .chezmoi.homeDir }}/Library/Application Support/BambuStudio/system/BBL.json</string>
+		<string>{{ .chezmoi.homeDir }}/Library/Application Support/BambuStudio/system/BBL/filament</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>{{ .chezmoi.homeDir }}/Library/Logs/com.jonas.bambu.presets.log</string>
+	<key>StandardErrorPath</key>
+	<string>{{ .chezmoi.homeDir }}/Library/Logs/com.jonas.bambu.presets.log</string>
+</dict>
+</plist>

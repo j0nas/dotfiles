@@ -37,7 +37,14 @@ so every slot uses Jonas's HF user preset for its material, from
 `PLA Silk HF 12mm cubed`, `PLA Wood HF 18mm cubed`, `PETG HF 35mm cubed`, `ABS HF 30mm cubed`,
 `ASA HF 30mm cubed`. The numbers are Bambu's own High Flow values for the matching material on the
 H2C 0.6 nozzle (`Bambu PLA Basic/PETG HF/ABS/ASA @BBL H2C 0.6 nozzle`, PLA Silk and Wood the same on
-every hotend). HIPS and TPU have no High Flow figure and stay on the system presets. Studio's `Generic PLA @BBL H2C` caps at
+every hotend). HIPS and TPU have no High Flow figure and stay on the system presets.
+
+Studio's own presets carry the same defaults, because its AMS sync always picks a system preset by
+material type and can't be told to prefer a user preset: `scripts/patch_system_presets.py` writes
+the High Flow values into the Generic H2C presets and a 60 °C bed into every H2C PLA preset, in
+`~/Library/Application Support/BambuStudio/system/BBL/filament/`. Bambu profile updates replace
+that folder; the LaunchAgent `com.jonas.bambu.presets` (launchd WatchPaths on it) re-runs the
+script whenever that happens. Change the numbers in the script, not in the folder. Studio's `Generic PLA @BBL H2C` caps at
 12 mm³/s on every variant, which more than halves print speed. To switch a project slot, copy the
 preset's overrides into that slot (per-variant keys mapped by `filament_extruder_variant`, `nil`
 keeps the parent value) and set `filament_settings_id`; the shelf-tags project's `build3mf.py`

@@ -40,6 +40,7 @@ Scripts match as .chezmoiscripts/<name without run_* and .tmpl>. */}}
 .chezmoiscripts/install-fusion-mcp.sh
 .chezmoiscripts/install-hueforge.sh
 .chezmoiscripts/install-solidcraft-mcp.sh
+.chezmoiscripts/load-bambu-presets.sh
 .chezmoiscripts/setup-android-emulator.sh
 .chezmoiscripts/setup-notunes.sh
 .claude/skills/bambu
@@ -49,4 +50,5 @@ Scripts match as .chezmoiscripts/<name without run_* and .tmpl>. */}}
 .claude/commands/stationary.md
 .claude/rules/quota-pacing.md
 .claude/rules/schedules.md
+Library/LaunchAgents/com.jonas.bambu.presets.plist
 {{ end -}}
