@@ -47,6 +47,13 @@ a wasted round.
 6. **Scale for the nozzle.** At 0.6 mm a painted stroke fills solid only from ~3 mm wide. Prefer
    bold shapes and rhythmic patterns (stripes, bands, checks, charted motifs on a 3 mm grid). For
    lettering, use a big cap height (~18 mm) and dilate the glyph mask ~0.5 mm before painting.
+7. **Paint stays off load-bearing parts.** Two painted colours meet side by side in each layer,
+   joined only along that edge, so a boundary that crosses a thin part cuts it through: a handle
+   with painted rows across its 2.5 mm rails split at those rows on the first print. Print thin
+   rails, links, handles and clips in one colour, and keep paint, at its full depth
+   (`mmu_segmented_region_max_width`), several mm clear of where such a part joins the body
+   (8 mm worked); check that in the sliced G-code. Put pattern on thick surfaces, where it is
+   skin over solid material.
 
 ## Intricate and themed schemes
 
@@ -85,6 +92,8 @@ a wasted round.
   programmatic painting earns its keep.
 - A charted knitwear scheme: one stitch grid, dark ground with light motifs, colour by part role.
   He called it tasteful.
+- The pared-down second print of that scheme: one colour per part, pattern only on the thick main
+  body, one colour dropped because it looked bad in the mix. He called it perfect.
 - Disliked: generic sci-fi emblems (a hexagon core with chevrons and "power lines" read as slop).
 
 ## Process
