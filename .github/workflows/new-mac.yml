@@ -74,6 +74,10 @@ jobs:
           [ ! -e ~/.claude/secrets ] || { echo "secrets written without a key"; failed=1; }
           code --list-extensions | grep -q anthropic.claude-code || { echo "missing: VS Code extensions"; failed=1; }
           [ -e ~/.claude/skills/codebase-baseline ] || { echo "missing: shared Claude skill"; failed=1; }
+          touch ~/check.mp3
+          opener="$(osascript -l JavaScript -e 'ObjC.import("AppKit"); $.NSWorkspace.sharedWorkspace
+            .URLForApplicationToOpenURL($.NSURL.fileURLWithPath($.NSHomeDirectory().js + "/check.mp3")).path.js')"
+          [[ "$opener" = */"QuickTime Player.app" ]] || { echo "audio files open in: $opener"; failed=1; }
           emulator="$(brew --prefix)/share/android-commandlinetools/emulator/emulator"
           if [ "$PROFILE" = personal ]; then
             "$emulator" -list-avds | grep -qx touchup-phone || { echo "missing: Android emulator"; failed=1; }
