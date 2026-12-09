@@ -21,7 +21,7 @@ Synced via iCloud between devices. Do NOT open the parent `iCloud~md~obsidian/` 
 
 | Path                      | What lives here                                                                                                                                                        |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Inbox.md`                | Single capture file at vault root. Everything new lands here first. Processed during Weekly Review.                                                                    |
+| `Inbox.md`                | Single capture file at vault root. Everything new lands here first. Processed during Weekly Review. Obsidian opens it on launch (core setting "Default file to open", `openBehavior: file:Inbox.md` in `.obsidian/app.json`, which iCloud syncs to every device). |
 | `Projects/`               | Active projects. One note per project. Tasks live inside the project note.                                                                                             |
 | `Someday-Maybe/`          | Exactly five topic notes: `Software ideas.md`, `Making ideas.md`, `Reading & learning.md`, `Life ideas.md`, `Questions.md`. Ideas are bullets or `##` sections inside these. An idea earns its own file only once it outgrows one section or ~10 lines — then it becomes a project. |
 | `Archive/`                | Completed projects. Move notes here when done — don't delete.                                                                                                          |
@@ -30,7 +30,7 @@ Synced via iCloud between devices. Do NOT open the parent `iCloud~md~obsidian/` 
 | `MtG/`                    | Magic: the Gathering. Tasks live here too.                                                                                                                             |
 | One folder per client     | Work notes, at the vault root.                                                                                                                                         |
 | `attachments/`            | Images and voice memos embedded from notes.                                                                                                                            |
-| `Dashboard.md`            | Obsidian opens it on launch (core setting "Default file to open", `openBehavior: file:Dashboard.md` in `.obsidian/app.json`). Top: the Inbox embedded, then Next actions (one task per project note). Then Tasks-plugin queries: Pick one now / Overdue (real deadlines) / Should have started / Due this week / Due later / Waiting for / Agenda / In progress. |
+| `Dashboard.md`            | Top: the Inbox embedded, then Next actions (one task per project note). Then Tasks-plugin queries: Pick one now / Overdue (real deadlines) / Should have started / Due this week / Due later / Waiting for / Agenda / In progress. |
 | `Weekly Review.md`        | Jonas's own 15-20 min weekly checklist. **Use this file verbatim for Weekly Review mode** — don't invent a new one.                                                    |
 
 Daily notes live in `Daily notes/`. They are journals, not task homes: any `- [ ]` left there leaks onto the Dashboard with no owner, so file such tasks into a project during Weekly Review.
