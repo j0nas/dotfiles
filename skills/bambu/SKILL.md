@@ -50,6 +50,8 @@ preset's overrides into that slot (per-variant keys mapped by `filament_extruder
 keeps the parent value) and set `filament_settings_id`; the shelf-tags project's `build3mf.py`
 (`apply_preset`) is a working implementation.
 
+User presets sync to Jonas's Bambu cloud account. To rename one, create a new preset file (`.info`: `sync_info = create`, empty `setting_id`) and delete the old one in Studio's preset menu. Editing `name` in place (same `setting_id`, `sync_info = update`) is undone at the next start: the cloud name wins and the renamed file disappears, and a project open at the time can end up with the preset as an embedded "project" preset. Deleting a synced preset's files locally only brings it back on the next sync (verified 02.09, 2026-12).
+
 ## Tool paths
 
 **Bambu Studio is installed on the Mac too — prefer it over reaching for PomeloMadness.**
@@ -316,6 +318,10 @@ variant (per-part extruders, arity-manifest slot expansion) lived at formeriet c
 75c41cf..60da6f8 before being removed — the clobber trap above kept breaking floor 1 of the
 temp tower whenever the user swapped filament presets; dig it out of history if ever needed
 for a NON-calibration multi-colour project, where preset-temp reheats are harmless.
+
+### GUI-only load check: different_settings_to_system (verified 02.09, 2026-12)
+
+Opening a 3MF in the GUI runs a check the CLI skips (`PresetCollection::load_external_preset` → `update_non_diff_values_to_base_config`). For each preset, every key named in that slot's `different_settings_to_system` entry that is per-variant (`filament_options_with_variant` / `print_options_with_variant` in PrintConfig.cpp) and differs from the inherited system preset is merged with the system value. If the system preset's vector length isn't its variant count, the load fails with `ConfigOptionVector::set_with_restore(): Assigning from an vector with invalid restore_index size`, even on a project Studio saved itself. Seen with `filament_retract_length_toolchange` and `filament_retract_restart_extra_toolchange` listed for three slots: all `nil`, an 11-entry vector for 5 filaments, keys the H2C system presets never define. Fix: drop such all-nil keys from the diff entry and resize them to N `nil`s. A clean CLI slice doesn't prove the GUI will open a project; to test, `open -a BambuStudio file.3mf` while Studio is already running, then `screencapture -x` and read the dialog.
 
 ## OrcaSlicer H2C exports crash Bambu Studio (verified 2026-08-07)
 
