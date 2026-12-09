@@ -26,6 +26,23 @@ AMS); right nozzle = one 4-slot AMS + Vortek hotend rack. Hotend inventory
 the 0.6 nozzle profile. So 5 colour slots, and with 0.6 one rack hotend is shared by two AMS
 filaments (purge returns for that pair).
 
+**PLA bed temperature: 60 °C, always.** Jonas wants every PLA print at 60 °C instead of Studio's
+55 °C default. When writing project settings, set `hot_plate_temp`, `textured_plate_temp`,
+`eng_plate_temp`, `effect_plate_temp` and their `_initial_layer` keys to 60 for each PLA slot
+(per-filament arrays); leave Cool Plate and Supertack alone.
+
+**High Flow presets, always.** The installed 0.6 hotends are all High Flow and never get swapped,
+so every slot uses Jonas's HF user preset for its material, from
+`~/Library/Application Support/BambuStudio/user/<id>/filament/`: `PLA HF 40mm cubed`,
+`PLA Silk HF 12mm cubed`, `PLA Wood HF 18mm cubed`, `PETG HF 35mm cubed`, `ABS HF 30mm cubed`,
+`ASA HF 30mm cubed`. The numbers are Bambu's own High Flow values for the matching material on the
+H2C 0.6 nozzle (`Bambu PLA Basic/PETG HF/ABS/ASA @BBL H2C 0.6 nozzle`, PLA Silk and Wood the same on
+every hotend). HIPS and TPU have no High Flow figure and stay on the system presets. Studio's `Generic PLA @BBL H2C` caps at
+12 mm³/s on every variant, which more than halves print speed. To switch a project slot, copy the
+preset's overrides into that slot (per-variant keys mapped by `filament_extruder_variant`, `nil`
+keeps the parent value) and set `filament_settings_id`; the shelf-tags project's `build3mf.py`
+(`apply_preset`) is a working implementation.
+
 ## Tool paths
 
 **Bambu Studio is installed on the Mac too — prefer it over reaching for PomeloMadness.**
@@ -83,7 +100,9 @@ Components use `p:UUID`, `p:path`. Build items use `p:UUID`.
 
 ### Multi-color objects
 
-Each top-level object in `3dmodel.model` has `<components>` referencing mesh parts in an object file. Each part gets its own extruder assignment in `model_settings.config`:
+Each top-level object in `3dmodel.model` has `<components>` referencing mesh parts in an object file. Each part gets its own extruder assignment in `model_settings.config`.
+
+Number mesh and object ids uniquely across the whole package: Studio resolves a component's `objectid` globally and ignores `p:path`, so per-object model files that each reuse mesh ids 1 and 2 all load the first file's meshes (verified 02.09, 2026-12). Per-object overrides (`enable_support`, `brim_type`, `wall_loops`, `layer_height`) go as `<metadata key=... value=.../>` in the object's block.
 
 ```xml
 <!-- In model_settings.config -->
