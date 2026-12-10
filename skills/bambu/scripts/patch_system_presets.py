@@ -7,9 +7,10 @@ defaults go into the system presets themselves, in the copy Studio loads at star
   ~/Library/Application Support/BambuStudio/system/BBL/filament/
 
   - High Flow max volumetric speed on the Generic H2C presets (the H2C only ever has
-    0.6 High Flow hotends). Values are Bambu's own for the matching Bambu material on
-    the H2C 0.6 nozzle (e.g. "Bambu PLA Basic @BBL H2C 0.6 nozzle": Standard 30, HF 40);
-    Generic ships 12 mm3/s on every hotend, which more than halves print speed.
+    0.6 High Flow hotends). High Flow values sit 13-20 % below Bambu's own for the
+    matching Bambu material on the H2C 0.6 nozzle (PLA 40, PETG 35, ABS/ASA 30): PLA
+    infill visibly under-extruded at 36 mm3/s. Generic ships 12 mm3/s on every hotend,
+    which more than halves print speed.
   - A 60 °C bed on every H2C PLA preset (all PEI plate types, initial and later layers),
     in place of Bambu's 55 °C. Cool Plate and Supertack stay as shipped.
 
@@ -32,11 +33,11 @@ ROOT = Path.home() / "Library/Application Support/BambuStudio/system/BBL/filamen
 # filament_max_volumetric_speed per hotend variant: [Direct Drive Standard, High Flow];
 # the E3D High Flow entry (third, unused on this printer) is left as shipped.
 FLOW = {
-    "Generic PLA @BBL H2C": ("30", "40"),       # Bambu PLA Basic/Matte @BBL H2C 0.6 nozzle
+    "Generic PLA @BBL H2C": ("30", "32"),       # Bambu PLA Basic/Matte @BBL H2C 0.6 nozzle: 40
     "Generic PLA Silk @BBL H2C": ("12", "12"),  # Bambu PLA Silk @BBL H2C (12 on every hotend)
-    "Generic PETG @BBL H2C": ("30", "35"),      # Bambu PETG HF @BBL H2C 0.6 nozzle
-    "Generic ABS @BBL H2C": ("25", "30"),       # Bambu ABS @BBL H2C 0.6 nozzle
-    "Generic ASA @BBL H2C": ("25", "30"),       # Bambu ASA @BBL H2C 0.6 nozzle
+    "Generic PETG @BBL H2C": ("30", "30"),      # Bambu PETG HF @BBL H2C 0.6 nozzle: 35
+    "Generic ABS @BBL H2C": ("25", "26"),       # Bambu ABS @BBL H2C 0.6 nozzle: 30
+    "Generic ASA @BBL H2C": ("25", "26"),       # Bambu ASA @BBL H2C 0.6 nozzle: 30
 }
 PLA_BED = "60"
 BED_KEYS = [k + s for k in ("hot_plate_temp", "textured_plate_temp", "eng_plate_temp", "effect_plate_temp")

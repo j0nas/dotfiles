@@ -35,9 +35,10 @@ filaments (purge returns for that pair).
 so every slot uses Jonas's HF user preset for its material, from
 `~/Library/Application Support/BambuStudio/user/<id>/filament/`: `PLA HF 40mm cubed`,
 `PLA Silk HF 12mm cubed`, `PLA Wood HF 18mm cubed`, `PETG HF 35mm cubed`, `ABS HF 30mm cubed`,
-`ASA HF 30mm cubed`. The numbers are Bambu's own High Flow values for the matching material on the
-H2C 0.6 nozzle (`Bambu PLA Basic/PETG HF/ABS/ASA @BBL H2C 0.6 nozzle`, PLA Silk and Wood the same on
-every hotend). HIPS and TPU have no High Flow figure and stay on the system presets.
+`ASA HF 30mm cubed`. Read the cap from the preset, not its name: PLA is 32, PETG 30,
+ABS and ASA 26 mm³/s. The names carry Bambu's own High Flow values for the H2C 0.6 nozzle
+(`Bambu PLA Basic/PETG HF/ABS/ASA @BBL H2C 0.6 nozzle`), where PLA infill visibly under-extruded
+even at 36 (2026-12). PLA Silk and Wood are Bambu's own, the same on every hotend. HIPS and TPU have no High Flow figure and stay on the system presets.
 
 Studio's own presets carry the same defaults, because its AMS sync always picks a system preset by
 material type and can't be told to prefer a user preset: `scripts/patch_system_presets.py` writes
@@ -50,7 +51,7 @@ preset's overrides into that slot (per-variant keys mapped by `filament_extruder
 keeps the parent value) and set `filament_settings_id`; the shelf-tags project's `build3mf.py`
 (`apply_preset`) is a working implementation.
 
-User presets sync to Jonas's Bambu cloud account. To rename one, create a new preset file (`.info`: `sync_info = create`, empty `setting_id`) and delete the old one in Studio's preset menu. Editing `name` in place (same `setting_id`, `sync_info = update`) is undone at the next start: the cloud name wins and the renamed file disappears, and a project open at the time can end up with the preset as an embedded "project" preset. Deleting a synced preset's files locally only brings it back on the next sync (verified 02.09, 2026-12).
+User presets sync to Jonas's Bambu cloud account. To change a value in one, edit the `.json` and set `updated_time` in the `.info` to the current epoch second: at its next start Studio uploads the copy that is newer than the cloud's (`PresetCollection::load_user_preset`), and an older one gets overwritten. To rename one, create a new preset file (`.info`: `sync_info = create`, empty `setting_id`) and delete the old one in Studio's preset menu. Editing `name` in place (same `setting_id`, `sync_info = update`) is undone at the next start: the cloud name wins and the renamed file disappears, and a project open at the time can end up with the preset as an embedded "project" preset. Deleting a synced preset's files locally only brings it back on the next sync (verified 02.09, 2026-12).
 
 ## Tool paths
 
