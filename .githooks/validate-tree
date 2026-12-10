@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Run validate on a committed or staged tree: validate-tree <tree-ish>
+#
+# Exports the tree to an empty directory and runs the validate in it, as CI does
+# with its checkout, so unstaged edits and untracked files can't hide a problem.
+# A tree that passes is remembered in .git/validated-trees and skipped after that:
+# the pre-commit hook checks what's staged, and the pre-push hook right behind it
+# only has to check commits that pre-commit never saw.
+set -euo pipefail
+
+tree="$(git rev-parse --verify "$1^{tree}")"
+passed="$(git rev-parse --path-format=absolute --git-common-dir)/validated-trees"
+if grep -qxF "$tree" "$passed" 2>/dev/null; then exit 0; fi
+
+export_dir="$(mktemp -d)"
+trap 'rm -rf "$export_dir"' EXIT
+git archive "$tree" | tar -x -C "$export_dir"
+
+# In a hook, git's own variables would point git in the export back at this repo.
+for v in $(compgen -e GIT_); do unset "$v"; done
+cd "$export_dir"
+git init -q
+git add --all --force
+./.githooks/validate
+
+printf '%s\n' "$tree" >> "$passed"

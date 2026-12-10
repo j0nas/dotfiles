@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Single source of truth for dotfiles validation. Run by the pre-commit hook
-# and by CI (.github/workflows/validate.yml) so both enforce identical checks.
+# Single source of truth for dotfiles validation. Run by the pre-commit and
+# pre-push hooks (on an export, through .githooks/validate-tree) and by CI
+# (.github/workflows/validate.yml) so all enforce identical checks.
 #
 #   1. every *.tmpl (and .chezmoiignore) renders via `chezmoi execute-template`
 #   2. the whole source state computes, for each profile — a dry-run apply into an
@@ -22,13 +23,26 @@
 #  10. the Go tools in tools/ are gofmt-clean, pass go vet and their tests
 #
 # macOS only, like the repo: the templates read ioreg and defaults.
+#
+# The checks see only the tools in .githooks/tool-versions, at those versions, and
+# the ones macOS ships. So the hooks and CI run the same releases, and a check or a
+# Go test that needs a tool missing from that list fails here too.
 set -uo pipefail
 
 repo="$(git rev-parse --show-toplevel)" && cd "$repo" || exit 1
 schemas="$repo/.githooks/schemas"
-export PATH="${MISE_DATA_DIR:-$HOME/.local/share/mise}/shims:$PATH"
+export PATH="$HOME/.local/bin:$PATH" # mise, when a GUI app makes the commit
+tool_path=""
+while IFS= read -r t; do
+  # mise only warns about a version that isn't installed, and prints nothing.
+  bin="$(mise bin-paths "$t" 2>/dev/null)"
+  [ -n "$bin" ] || { echo "validate: $t isn't installed. If this Mac has moved to another version: .githooks/record-tool-versions > .githooks/tool-versions (a commit does it too)"; exit 1; }
+  tool_path="$tool_path${bin//$'\n'/:}:"
+done < .githooks/tool-versions
+export PATH="$tool_path/usr/bin:/bin:/usr/sbin:/sbin"
+unset GOROOT GOBIN # an activated mise exports them for its own Go version
 for t in chezmoi jq taplo check-jsonschema shellcheck zsh python3 jactionlint go gofmt scc; do
-  command -v "$t" >/dev/null 2>&1 || { echo "validate: '$t' not on PATH — run 'chezmoi apply' (local) or check the CI tool install"; exit 1; }
+  command -v "$t" >/dev/null 2>&1 || { echo "validate: '$t' isn't among the tools in .githooks/tool-versions or macOS's own"; exit 1; }
 done
 
 # All scratch output lives here, never in the repo, and goes away however we exit.

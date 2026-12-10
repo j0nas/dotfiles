@@ -45,6 +45,6 @@ Each script and config explains itself in its header; this file holds what spans
 
 ## Validation
 
-- `.githooks/validate` is the single source of truth, run by the pre-commit hook and CI; its header lists the checks. Negative-test a new check against a deliberately broken copy. `git commit --no-verify` bypasses it, CI doesn't.
-- `.githooks/` is the repo's `core.hooksPath`: pre-commit validates, post-commit pushes. Schemas are vendored in `.githooks/schemas/` (README there).
-- `SHORTCUTS.md` is generated from `# sc: <trigger> | <description> | <section>` tags beside the bindings, in any file with comments. The pre-commit hook regenerates it; never edit it by hand. A tool's defaults get a hand-written tag near where the tool is enabled.
+- `.githooks/validate` is the single source of truth, run by the hooks and CI; its header lists the checks. Negative-test a new check against a deliberately broken copy. `git push --no-verify` bypasses it, CI doesn't.
+- `.githooks/` is the repo's `core.hooksPath`: pre-commit validates an export of what's staged, post-commit pushes, and pre-push validates any commit pre-commit didn't see (cherry-pick, rebase, `--no-verify`). Schemas are vendored in `.githooks/schemas/` (README there).
+- `SHORTCUTS.md` is generated from `# sc: <trigger> | <description> | <section>` tags beside the bindings, in any file with comments. The pre-commit hook regenerates it, and `.githooks/tool-versions` (the tool versions CI validates with, taken from this Mac); never edit either by hand. A tool's defaults get a hand-written tag near where the tool is enabled.

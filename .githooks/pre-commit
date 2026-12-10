@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Validate config + scripts before every commit. Shares its logic with CI via
-# .githooks/validate (the single source of truth). `git commit --no-verify`
-# bypasses a known-good edge case.
+# Validate what's staged before every commit, with the logic CI uses
+# (.githooks/validate, the single source of truth). `git commit --no-verify`
+# bypasses it, but the push that follows is still checked by pre-push.
 set -eu
 repo="$(git rev-parse --show-toplevel)"
 
-# Keep the shortcuts cheat sheet in sync with the `# sc:` tags automatically, so
-# it never needs hand-editing. validate then asserts it matches.
+# Two generated files, refreshed so they never need hand-editing: the shortcuts
+# cheat sheet from the `# sc:` tags, and the tool versions CI is to validate with.
 "$repo/.githooks/generate-shortcuts" > "$repo/SHORTCUTS.md"
-git add "$repo/SHORTCUTS.md"
+"$repo/.githooks/record-tool-versions" > "$repo/.githooks/tool-versions"
+git add "$repo/SHORTCUTS.md" "$repo/.githooks/tool-versions"
 
-exec "$repo/.githooks/validate"
+exec "$repo/.githooks/validate-tree" "$(git write-tree)"

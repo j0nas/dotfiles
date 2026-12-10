@@ -20,13 +20,16 @@
 #
 # Output goes to stdout; the pre-commit hook writes it to SHORTCUTS.md and
 # .githooks/validate asserts the committed file matches (regenerate + diff).
+# Tags are read from the index, so an unstaged edit never reaches the sheet before
+# the commit that holds it.
+#
 # No pipefail: `git grep` exits 1 when a pattern has no matches, which is a
 # legitimate empty result, not a failure of the pipeline.
 set -eu
 cd "$(git rev-parse --show-toplevel)"
 
 # Docs and the tooling itself contain example `sc:` tags — never harvest those.
-git grep -n -E '(#|--|//|<!--|;)[[:space:]]*sc:[[:space:]]' -- \
+git grep --cached -n -E '(#|--|//|<!--|;)[[:space:]]*sc:[[:space:]]' -- \
       ':!.githooks/*' ':!*.md' ':!README*' ':!CLAUDE.md' ':!AGENTS.md' \
   | awk '
     function trim(s){ gsub(/^[[:space:]]+|[[:space:]]+$/, "", s); return s }

@@ -172,25 +172,25 @@ whois_classify() {
   out=$(whois "$1" 2>/dev/null || true)
   [ -n "$out" ] || { echo "UNKNOWN"; return; }
 
-  if printf '%s' "$out" | grep -qiE 'rate.?limit|exceeded|too many|try again|quota|temporarily unavailable'; then
+  if grep -qiE 'rate.?limit|exceeded|too many|try again|quota|temporarily unavailable' <<<"$out"; then
     echo "UNKNOWN"; return
   fi
   # IANA's record for the TLD with an empty "refer:" = the TLD has no whois
   # server, so this output says nothing about the domain itself.
-  if printf '%s' "$out" | grep -qE '^refer:[[:space:]]*$'; then
+  if grep -qE '^refer:[[:space:]]*$' <<<"$out"; then
     echo "UNKNOWN"; return
   fi
   # An exact "Domain Name: <domain>" line is a registry record for this very
   # domain — trust it over any "not found" noise. macOS whois concatenates every
   # referral hop, and a non-authoritative hop can answer "Object not found" for
   # a domain the registry hop shows as registered (seen with .me).
-  if printf '%s' "$out" | grep -qiE "^[[:space:]]*domain name:[[:space:]]*$1[[:space:]]*\$"; then
+  if grep -qiE "^[[:space:]]*domain name:[[:space:]]*$1[[:space:]]*\$" <<<"$out"; then
     echo "TAKEN"; return
   fi
-  if printf '%s' "$out" | grep -qiE 'no match|not found|no data found|no entries found|status:[[:space:]]*(free|available)|not registered|no object found|available for registration|domain not found|no such domain|object does not exist'; then
+  if grep -qiE 'no match|not found|no data found|no entries found|status:[[:space:]]*(free|available)|not registered|no object found|available for registration|domain not found|no such domain|object does not exist' <<<"$out"; then
     echo "AVAILABLE"; return
   fi
-  if printf '%s' "$out" | grep -qiE 'registry domain id|creation date|created:|registrar:|name server|nserver:|status:[[:space:]]*connect|registrant|^domain:'; then
+  if grep -qiE 'registry domain id|creation date|created:|registrar:|name server|nserver:|status:[[:space:]]*connect|registrant|^domain:' <<<"$out"; then
     echo "TAKEN"; return
   fi
   echo "UNKNOWN"

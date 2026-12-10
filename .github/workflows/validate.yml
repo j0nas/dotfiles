@@ -1,10 +1,11 @@
 name: validate
 
-# Enforces the same checks as the local pre-commit hook (.githooks/validate),
-# independent of local git config: covers `--no-verify` commits and fresh clones.
+# Enforces the same checks as the local hooks (.githooks/validate), with the tool
+# versions they ran with, independent of local git config: covers `--no-verify`
+# pushes and fresh clones.
 
 # Runs on pushes to main and on pull requests. A branch push without a PR is
-# left to the pre-commit hook.
+# left to the hooks.
 on:
   push:
     branches: [main]
@@ -23,8 +24,8 @@ jobs:
     runs-on: macos-latest
     # A warm run takes about 20s.
     timeout-minutes: 10
-    # The same 7-day cooldown that dot_config/mise/config.toml sets locally, so
-    # `@latest` below resolves to the versions the hook ran with.
+    # The same 7-day cooldown that dot_config/mise/config.toml sets locally. The
+    # tools below are pinned; this covers the Python packages under check-jsonschema.
     env:
       MISE_MINIMUM_RELEASE_AGE: 7d
     steps:
@@ -38,16 +39,16 @@ jobs:
           cache: true
           minimum_release_age: 7d
 
-      # Pinned-to-latest like the repo's mise config; schemas themselves are
-      # vendored, so validation behaviour is stable regardless of tool version.
+      # The versions the commit was validated with (.githooks/record-tool-versions).
+      # `@latest` here would let CI meet a new release before the Mac does.
       #
       # uv goes in first, on its own line: with it mise's pipx backend installs
       # deterministically, without it the backend falls back to pipx→pip, whose
       # "upgrade shared libraries" step fails now and then.
       - name: Install validators
         run: |
-          mise use -g uv@latest
-          mise use -g jq@latest taplo@latest shellcheck@latest jactionlint@latest go@latest "pipx:check-jsonschema@latest" "aqua:twpayne/chezmoi@latest" "aqua:boyter/scc@latest"
+          grep '^uv@' .githooks/tool-versions | xargs mise use -g
+          grep -v '^uv@' .githooks/tool-versions | xargs mise use -g
 
       # Generate a config from .chezmoi.toml.tmpl (no apply) so execute-template
       # resolves [data] vars; --source then also loads .chezmoidata.yaml. There's

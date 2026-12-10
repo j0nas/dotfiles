@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Print the mise tools .githooks/validate runs with, at the versions this Mac has.
+#
+# The pre-commit hook writes the output to .githooks/tool-versions. validate runs
+# exactly those versions and CI installs exactly those, so CI can't meet a release
+# before a commit here has passed with it. A new tool goes in this list, as the
+# command it's run by; it also has to be in dot_config/mise/config.toml.
+set -euo pipefail
+export PATH="$HOME/.local/bin:$PATH" # mise, when a GUI app makes the commit
+
+# uv is here because mise installs check-jsonschema with it.
+for command in uv chezmoi jq taplo check-jsonschema shellcheck jactionlint go scc; do
+  tool="$(mise which --plugin "$command")"
+  version="$(mise which --version "$command")"
+  printf '%s@%s\n' "$tool" "$version"
+done

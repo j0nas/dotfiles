@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Validate what a push delivers. Commits made by `git commit` passed in pre-commit
+# and are skipped; this catches the rest (cherry-pick, revert, rebase, --no-verify).
+# `git push --no-verify` bypasses it.
+set -eu
+repo="$(git rev-parse --show-toplevel)"
+
+status=0
+while read -r _ commit remote_ref _; do
+  case "$remote_ref" in refs/heads/*) ;; *) continue ;; esac
+  case "$commit" in *[!0]*) ;; *) continue ;; esac # all zeros: deleting the branch
+  "$repo/.githooks/validate-tree" "$commit" </dev/null || {
+    echo "pre-push: ${commit:0:8} fails validation, so it wasn't pushed. Fix it, then 'git commit --amend'." >&2
+    status=1
+  }
+done
+exit "$status"
