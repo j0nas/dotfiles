@@ -23,8 +23,8 @@
 
 | Shortcut | Action |
 | --- | --- |
+| `Cmd+Space, "Tile Windows"` | Tile this workspace's windows side by side (Tinycast) |
 | `Cmd+Alt+/` | Toggle tiles layout (h/v) |
-| `Cmd+Alt+,` | Toggle accordion layout (h/v) |
 | `Cmd+Alt+F` | Toggle fullscreen |
 
 ### Resize
