@@ -6,7 +6,7 @@ Studio's AMS sync maps a tray to a system preset by material type ("Generic PLA"
 defaults go into the system presets themselves, in the copy Studio loads at start:
   ~/Library/Application Support/BambuStudio/system/BBL/filament/
 
-  - High Flow max volumetric speed on the Generic H2C presets (the H2C only ever has
+  - High Flow max volumetric speed on the Generic H2C presets, HIPS included (the H2C only ever has
     0.6 High Flow hotends). High Flow values sit 13-20 % below Bambu's own for the
     matching Bambu material on the H2C 0.6 nozzle (PLA 40, PETG 35, ABS/ASA 30): PLA
     infill visibly under-extruded at 36 mm3/s. Generic ships 12 mm3/s on every hotend,
@@ -38,6 +38,10 @@ FLOW = {
     "Generic PETG @BBL H2C": ("30", "30"),      # Bambu PETG HF @BBL H2C 0.6 nozzle: 35
     "Generic ABS @BBL H2C": ("25", "26"),       # Bambu ABS @BBL H2C 0.6 nozzle: 30
     "Generic ASA @BBL H2C": ("25", "26"),       # Bambu ASA @BBL H2C 0.6 nozzle: 30
+    # No Bambu HIPS figure (Generic ships 8 everywhere). Zortrax's sheets put Z-HIPS's melt flow
+    # at ~6x Z-ABS's (69 vs 11.75 g/10 min, 220 °C/10 kg), and a vendor's 18 on a P1S 0.4 std
+    # hotend sits between Bambu PLA (21) and ABS (16) there, which scales to ~34 on the H2C 0.6 HF.
+    "Generic HIPS @BBL H2C": ("20", "28"),
 }
 PLA_BED = "60"
 BED_KEYS = [k + s for k in ("hot_plate_temp", "textured_plate_temp", "eng_plate_temp", "effect_plate_temp")

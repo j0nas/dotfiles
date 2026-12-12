@@ -35,10 +35,13 @@ filaments (purge returns for that pair).
 so every slot uses Jonas's HF user preset for its material, from
 `~/Library/Application Support/BambuStudio/user/<id>/filament/`: `PLA HF 32mm cubed`,
 `PLA Silk HF 12mm cubed`, `PLA Wood HF 18mm cubed`, `PETG HF 30mm cubed`, `ABS HF 26mm cubed`,
-`ASA HF 26mm cubed`. The number is the cap in mm³/s, and Jonas wants name and
+`ASA HF 26mm cubed`, `HIPS HF 28mm cubed`. The number is the cap in mm³/s, and Jonas wants name and
 cap to match. They sit 13-20 % below Bambu's own for the H2C 0.6 nozzle (`Bambu PLA Basic/PETG
 HF/ABS/ASA @BBL H2C 0.6 nozzle`: 40/35/30/30), because PLA infill visibly under-extruded even at
-36 (2026-12). PLA Silk and Wood are Bambu's own, the same on every hotend. HIPS and TPU have no High Flow figure and stay on the system presets.
+36 (2026-12). PLA Silk and Wood are Bambu's own, the same on every hotend. HIPS has no Bambu
+figure (every HIPS profile in Studio and Orca ships a placeholder 8), so its 28 is estimated from
+melt-flow data and other hotends' tests (sources in `patch_system_presets.py`) and is unprinted
+until a flow test says otherwise. TPU has no High Flow figure and stays on the system presets.
 
 Studio's own presets carry the same defaults, because its AMS sync always picks a system preset by
 material type and can't be told to prefer a user preset: `scripts/patch_system_presets.py` writes
