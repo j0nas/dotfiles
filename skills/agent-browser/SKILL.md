@@ -1,6 +1,6 @@
 ---
 name: agent-browser
-description: Drive a real browser from the shell with the agent-browser CLI. Use for anything that needs a live web page — opening sites, clicking, filling forms, logging in, screenshots, scraping rendered pages, testing or dogfooding a web app — and for automating Electron desktop apps such as Slack, VS Code or Discord. Also the fallback when WebFetch is blocked, empty or JS-rendered. Prefer it over other browser tools.
+description: Drive a real browser from the shell with the agent-browser CLI. Use for anything that needs a live web page — opening sites, clicking, filling forms, logging in, screenshots, scraping rendered pages, testing or dogfooding a web app — and for automating Electron desktop apps such as Slack, VS Code or Discord. Also the fallback when a fetch is blocked, empty or JS-rendered. Prefer it over other browser tools.
 allowed-tools: Bash(agent-browser:*)
 ---
 
@@ -19,4 +19,14 @@ The core guide ends with a table of reference guides to load for detailed flags.
 
 Guides for work outside ordinary web pages include `electron` (desktop apps), `slack` and `dogfood` (exploratory testing and bug hunts). Load one with `agent-browser skills get <name>`.
 
-When to switch to the agents' Brave over CDP (bot walls, logins) is in the agent-browser rule.
+## The agents' Brave: bot walls and logins
+
+On a CAPTCHA or bot wall (eBay's "verify yourself", Cloudflare's "Just a moment…"), or a page behind a login, switch to the agents' Brave on the Mac: a separate profile on CDP port 9222 with its own cookies and the logins Jonas made for agents.
+
+1. Check it: `curl -s -m 3 127.0.0.1:9222/json/version`.
+   - No answer: start it with `brave-agent` (a shell function) and check again.
+   - Empty answer: Jonas's own Brave holds the port. Ask him to untick remote debugging at brave://inspect/#remote-debugging.
+2. Work in your own tab and close it after: `agent-browser --cdp 9222 tab new --label <name> <url>`, then `agent-browser tab close <name>`.
+3. Still challenged, or the login is missing: ask Jonas to solve it or sign in in that window. Never solve a challenge yourself.
+
+Never attach to Jonas's own Brave, or launch or restart it with a debugging port: that profile holds all his sessions.
