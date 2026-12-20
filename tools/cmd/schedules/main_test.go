@@ -35,3 +35,23 @@ func TestPlistSchedule(t *testing.T) {
 		}
 	}
 }
+
+// schtasks repeats its header per folder and doesn't escape quotes inside a field.
+func TestParseSchtasks(t *testing.T) {
+	const header = `"HostName","TaskName","Last Result","Task To Run","Scheduled Task State","Schedule Type","Start Time","Repeat: Every"` + "\r\n"
+	out := header +
+		`"PC","\Client","267009","cmd.exe /c ""C:\Program Files\x.exe" -s "C:\x.conf" >> "C:\x.log" 2>&1"","Enabled","At logon time","N/A","N/A"` + "\r\n" +
+		header +
+		`"PC","\Microsoft\Windows\Foo","0","foo.exe","Enabled","Daily","04:30:00","Disabled"` + "\r\n" +
+		`"PC","\Keepalive","1","conhost.exe --headless","Enabled","At logon time","N/A","N/A"` + "\r\n"
+	jobs := parseSchtasks(out)
+	if len(jobs) != 2 {
+		t.Fatalf("got %d jobs, want 2: %+v", len(jobs), jobs)
+	}
+	if j := jobs[0]; j.Name != "Client" || j.State != "loaded" || j.Schedule != "at login" {
+		t.Errorf("got %+v", j)
+	}
+	if j := jobs[1]; j.Name != "Keepalive" || j.State != "failed" {
+		t.Errorf("got %+v", j)
+	}
+}

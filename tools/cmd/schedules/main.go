@@ -23,7 +23,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/csv"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -45,7 +44,8 @@ import (
 //	{"hermes": "user@host", "stationary": {"user": "...", "hosts": ["name.local", "ip"], "key": "~/.ssh/key"},
 //	 "backup_dirs": ["~/projects"]}
 //
-// backup_dirs are searched for a committed copy of a job's definition file.
+// backup_dirs, and this dotfiles repo, are searched for a committed copy of a
+// job's definition file.
 type config struct {
 	Hermes     string `json:"hermes"`
 	Stationary struct {
@@ -623,7 +623,24 @@ func windowsJobs(cfg config) []Job {
 	if out == "" {
 		return unreachable("stationary", "ssh failed")
 	}
-	rows, _ := csv.NewReader(strings.NewReader(out)).ReadAll()
+	jobs := parseSchtasks(out)
+	if len(jobs) == 0 {
+		return unreachable("stationary", "can't read the schtasks output")
+	}
+	return jobs
+}
+
+// parseSchtasks reads `schtasks /query /fo csv /v`, which repeats its header row
+// per folder. It quotes every field but doesn't escape quotes inside one, so
+// encoding/csv refuses it (or, with LazyQuotes, shifts the columns).
+func parseSchtasks(out string) []Job {
+	var rows [][]string
+	for _, l := range strings.Split(out, "\n") {
+		l = strings.TrimSpace(l)
+		if len(l) > 1 && l[0] == '"' && l[len(l)-1] == '"' {
+			rows = append(rows, strings.Split(l[1:len(l)-1], `","`))
+		}
+	}
 	var hdr map[string]int
 	seen := map[string]bool{}
 	var jobs []Job
@@ -694,7 +711,7 @@ func winSchedule(get func(string) string) string {
 			s = "on event/manual"
 		}
 	}
-	if r := get("Repeat: Every"); r != "" && r != "N/A" {
+	if r := get("Repeat: Every"); r != "" && r != "N/A" && r != "Disabled" && r != "None" {
 		s += ", repeat every " + strings.TrimSpace(r)
 	}
 	return s
@@ -721,7 +738,7 @@ func attachBackups(jobs []Job, cfg config) {
 	found := map[string][]string{}
 	if len(names) > 0 {
 		args := []string{}
-		for _, d := range cfg.BackupDirs {
+		for _, d := range append([]string{"~/.local/share/chezmoi"}, cfg.BackupDirs...) {
 			args = append(args, expand(d))
 		}
 		args = append(args, "-maxdepth", "5", "(", "-name", "node_modules", "-o", "-name", ".git", "-o", "-name", "Library", ")", "-prune", "-o", "(")

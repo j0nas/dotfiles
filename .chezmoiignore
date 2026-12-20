@@ -8,6 +8,8 @@ commands
 rules
 {{/* Go source for the repo's own tools; .chezmoiscripts builds them into ~/.local/bin */}}
 tools
+{{/* Windows desktop job definitions, registered over SSH (/stationary) */}}
+stationary
 {{/* Claude Code's session log for sessions run in this repo (llm-log); local only */}}
 llm-sessions
 .githooks

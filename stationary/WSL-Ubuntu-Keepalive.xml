@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-16"?>
+<!-- Scheduled task on the Windows desktop: starts WSL Ubuntu at logon and holds it open. WSL stops a
+     distro once no Windows process uses it, systemd services or not, and T3 Code's server runs there.
+     Registered over SSH; the /stationary notes have the command. Repo-only. -->
+<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Description>Holds WSL Ubuntu open so the T3 Code server in it stays reachable. Defined in the dotfiles repo.</Description>
+  </RegistrationInfo>
+  <Triggers><LogonTrigger><Enabled>true</Enabled></LogonTrigger></Triggers>
+  <Principals><Principal id="Author"><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <RestartOnFailure><Interval>PT1M</Interval><Count>10</Count></RestartOnFailure>
+    <StartWhenAvailable>true</StartWhenAvailable>
+  </Settings>
+  <Actions Context="Author"><Exec><Command>conhost.exe</Command><Arguments>--headless wsl.exe -d Ubuntu --exec sleep infinity</Arguments></Exec></Actions>
+</Task>
