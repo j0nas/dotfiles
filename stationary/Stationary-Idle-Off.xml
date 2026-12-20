@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-16"?>
+<!-- Scheduled task on the Windows desktop, without a trigger: `stationary wake` starts it after turning
+     the machine on. It runs idle-off.ps1 in the owner's session, where it can see input.
+     Registered by setup.sh. Repo-only. -->
+<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Description>Shuts this PC down after an agent woke it, once it is unused. Defined in the dotfiles repo.</Description>
+  </RegistrationInfo>
+  <Principals><Principal id="Author"><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+  </Settings>
+  <Actions Context="Author"><Exec><Command>conhost.exe</Command><Arguments>--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\Stationary\idle-off.ps1"</Arguments></Exec></Actions>
+</Task>
