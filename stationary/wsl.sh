@@ -33,6 +33,24 @@ elif [ "$have" != "$t3_version" ]; then
 fi
 systemctl --user is-active --quiet t3code || t3 service install
 
+# Whoever gets into the T3 account could otherwise control this machine. The server rereads the file when
+# it changes. A new device shows a code, approved here with: t3 auth connect-device approve <code>
+settings=~/.t3/userdata/settings.json
+if ! grep -q '"requireConnectDeviceApproval": *true' "$settings"; then
+  python3 - "$settings" <<'SET'
+import json, os, sys
+path = sys.argv[1]
+with open(path) as f:
+    settings = json.load(f)
+settings["requireConnectDeviceApproval"] = True
+with open(path + ".new", "w") as f:
+    json.dump(settings, f, indent=2)
+os.chmod(path + ".new", os.stat(path).st_mode & 0o777)
+os.replace(path + ".new", path)
+SET
+  echo "T3 Code: new devices now need approval"
+fi
+
 # For idle-off.ps1: prints "idle" when no agent runs (T3 Code keeps their processes in one cgroup and
 # they end with the agent) and WSL as a whole uses under 5% of its CPU, which covers detached jobs.
 cat > ~/.local/bin/stationary-busy <<'BUSY'
