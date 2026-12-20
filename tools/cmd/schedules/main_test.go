@@ -48,7 +48,7 @@ func TestParseSchtasks(t *testing.T) {
 	if len(jobs) != 2 {
 		t.Fatalf("got %d jobs, want 2: %+v", len(jobs), jobs)
 	}
-	if j := jobs[0]; j.Name != "Client" || j.State != "loaded" || j.Schedule != "at login" {
+	if j := jobs[0]; j.Name != "Client" || j.State != "loaded" || j.Schedule != "at login" || j.Backup != "" { // attachBackups skips a row that has one
 		t.Errorf("got %+v", j)
 	}
 	if j := jobs[1]; j.Name != "Keepalive" || j.State != "failed" {

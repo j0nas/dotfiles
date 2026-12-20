@@ -666,7 +666,7 @@ func parseSchtasks(out string) []Job {
 			continue
 		}
 		seen[name] = true
-		j := Job{Machine: "stationary", Name: strings.TrimPrefix(name, `\`), State: "loaded", Backup: "NONE"}
+		j := Job{Machine: "stationary", Name: strings.TrimPrefix(name, `\`), State: "loaded"}
 		j.defFiles = []string{j.Name + ".xml"}
 		j.Schedule = winSchedule(get)
 		if get("Scheduled Task State") == "Disabled" {
