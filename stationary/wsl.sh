@@ -75,7 +75,7 @@ find ~/.claude/rules ~/.claude/commands ~/.claude/skills -maxdepth 1 -xtype l -p
 
 missing() { echo "SIGN IN: $1"; }
 gh auth status >/dev/null 2>&1 || missing "GitHub: gh auth login"
-claude auth status 2>/dev/null | grep -q '"loggedIn": true' || missing "Claude Code: claude auth login"
-t3 connect status --json 2>/dev/null | grep -q '"linked": true' ||
+grep -q '"loggedIn": true' < <(claude auth status 2>/dev/null) || missing "Claude Code: claude auth login"
+grep -q '"linked": true' < <(t3 connect status --json 2>/dev/null) ||
   missing "T3 Connect: t3 connect --for <the Mac app's account>, approve in the app, then link Stationary there"
 echo "done"
