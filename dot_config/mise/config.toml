@@ -45,6 +45,12 @@ pnpm = "latest"
 # analysis + formatting, the agent-friendly substitute for the editor's error
 # panel. pipx backend; uv (above) provides the venv.
 "pipx:gdtoolkit" = "latest"
+# backlog.md: the `backlog` CLI, which keeps each project's tasks as Markdown files
+# in its backlog/ (rules/backlog.md) and writes them for tools/cmd/project-board.
+# Pinned past the cooldown below: task questions and history came with 2.0
+# (19 Dec 2026), which "latest" doesn't reach until 2.0.5 is a week old. Loosen it
+# to "latest" after 28 Dec 2026.
+"npm:backlog.md" = "2.0.5"
 # glow: terminal markdown reader (charmbracelet). `glow -p` pages rendered
 # markdown, replacing `less` for .md files — see the `md` and `keys` aliases.
 glow = "latest"

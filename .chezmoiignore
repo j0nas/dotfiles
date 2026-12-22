@@ -48,6 +48,7 @@ Scripts match as .chezmoiscripts/<name without run_* and .tmpl>. */}}
 .claude/skills/quota-pacing
 .claude/skills/seedbox
 .claude/skills/stationary
+.claude/rules/backlog.md
 .claude/rules/offload.md
 .claude/rules/quota-pacing.md
 .claude/rules/schedules.md

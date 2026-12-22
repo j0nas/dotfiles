@@ -18,7 +18,6 @@ import (
 // config is where everything lives; tests point it at temp folders.
 type config struct {
 	root      string // the projects folder: <root>/<category>/<name>
-	registry  string // projects.json
 	vault     string // the Obsidian vault; skipped when it doesn't exist
 	claudeDir string // ~/.claude
 	home      string // expands ~ in vault frontmatter
@@ -35,7 +34,7 @@ const (
 )
 
 var (
-	skipDirs = []string{".git", "node_modules", ".venv", "venv", "dist", "build", "target", ".wrangler", ".next", ".cache", "__pycache__"}
+	skipDirs = []string{".git", "node_modules", ".venv", "venv", "dist", "build", "target", ".wrangler", ".next", ".cache", "__pycache__", backlogDir}
 	docNames = []string{"README.md", "HANDOFF.md", "TODO.md", "NOTES.md", "PLAN.md", "CLAUDE.md", "AGENTS.md"}
 	// vaultDirs are the vault folders searched for a note whose frontmatter
 	// names a project folder.
@@ -46,39 +45,48 @@ var (
 type board struct {
 	Generated  string   `json:"generated"`
 	Root       string   `json:"root"`
-	Registry   string   `json:"registry"`
 	Statuses   []status `json:"statuses"`
 	Categories []string `json:"categories"`
 	Projects   []*card  `json:"projects"`
 }
 
-// card is one project on the board: the registry fields (all present, status
-// "" when untriaged), plus what the scan found.
+// card is one project on the board: what its backlog says (all present, status
+// "" when the folder has none), plus what the scan found.
 type card struct {
 	ID        string            `json:"id"`
 	Name      string            `json:"name"`
 	Status    string            `json:"status"`
 	Summary   string            `json:"summary"`
-	LeftOff   string            `json:"left_off"`
-	Next      string            `json:"next"`
-	BlockedOn string            `json:"blocked_on"`
-	OpenLoops []string          `json:"open_loops"`
+	Stands    string            `json:"stands"`
 	Tags      []string          `json:"tags"`
 	Links     map[string]string `json:"links"`
 	Related   []string          `json:"related"`
 	Hidden    bool              `json:"hidden"`
 	Pinned    bool              `json:"pinned"`
 	Updated   string            `json:"updated"`
-	Untriaged bool              `json:"untriaged"`
-	Comments  []*comment        `json:"comments"`
+	Untracked bool              `json:"untracked"`
+	Prefix    string            `json:"prefix"`
+	Backlog   string            `json:"backlog"` // the folder to run backlog in
+	Tasks     []*task           `json:"tasks"`   // open, in board order; notes apart
+	Notes     []*task           `json:"notes"`   // the notes for Claude, answered ones included
+	Next      *task             `json:"next"`
+	WaitingOn []string          `json:"waiting_on"`
+	Counts    counts            `json:"counts"`
 	Facts     facts             `json:"facts"`
 	Warnings  []string          `json:"warnings"`
+}
+
+type counts struct {
+	Todo      int `json:"todo"`
+	Doing     int `json:"doing"`
+	Done      int `json:"done"`
+	Questions int `json:"questions"` // unanswered, on open tasks
+	Due       int `json:"due"`       // due soon or overdue
 }
 
 type facts struct {
 	Path         string       `json:"path"`
 	Category     string       `json:"category"`
-	Exists       bool         `json:"exists"`
 	LastActivity string       `json:"last_activity,omitempty"`
 	DaysIdle     *int         `json:"days_idle,omitempty"`
 	Git          *gitFacts    `json:"git,omitempty"`
@@ -134,35 +142,6 @@ type vaultFacts struct {
 	NextAction string   `json:"next_action,omitempty"`
 }
 
-// folders lists the project ids under the root (<category>/<name>, neither
-// starting with "." and the category not llm-sessions) and the categories.
-func folders(root string) (ids, categories []string, err error) {
-	cats, err := os.ReadDir(root)
-	if err != nil {
-		return nil, nil, err
-	}
-	for _, c := range cats {
-		if !isDir(root, c) || skipName(c.Name()) || c.Name() == "llm-sessions" {
-			continue
-		}
-		categories = append(categories, c.Name())
-		dir := filepath.Join(root, c.Name())
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			continue
-		}
-		for _, e := range entries {
-			// A category that is itself a repo has its session log beside the projects.
-			if isDir(dir, e) && !skipName(e.Name()) && e.Name() != "llm-sessions" {
-				ids = append(ids, c.Name()+"/"+e.Name())
-			}
-		}
-	}
-	return ids, categories, nil
-}
-
-func skipName(name string) bool { return strings.HasPrefix(name, ".") }
-
 // isDir follows a symlink, so a linked project folder counts.
 func isDir(parent string, e fs.DirEntry) bool {
 	if e.IsDir() {
@@ -175,99 +154,89 @@ func isDir(parent string, e fs.DirEntry) bool {
 	return false
 }
 
-func (c *config) projectPath(id string) string {
-	return filepath.Join(c.root, filepath.FromSlash(id))
-}
-
-// buildBoard scans every project folder and registry entry. With only set, it
-// scans just those ids (show, and the POST response).
+// buildBoard scans every project folder. With only set, it scans just those ids
+// (show, and the POST response).
 func (c *config) buildBoard(only ...string) (*board, error) {
-	reg, err := loadRegistry(c.registry)
+	list, cats, _, err := c.places()
 	if err != nil {
 		return nil, err
-	}
-	ids, cats, err := folders(c.root)
-	if err != nil {
-		return nil, err
-	}
-	present := map[string]bool{}
-	for _, id := range ids {
-		present[id] = true
-	}
-	entries := map[string]*project{}
-	for _, p := range reg.Projects {
-		if _, dup := entries[p.ID]; dup || p.ID == "" {
-			continue // validate reports it; the first entry wins
-		}
-		entries[p.ID] = p
-		if !present[p.ID] {
-			ids = append(ids, p.ID)
-			present[p.ID] = true
-			if cat, _, ok := strings.Cut(p.ID, "/"); ok && !slices.Contains(cats, cat) {
-				cats = append(cats, cat)
-			}
-		}
 	}
 	if len(only) > 0 {
-		ids = slices.DeleteFunc(ids, func(id string) bool { return !slices.Contains(only, id) })
+		list = slices.DeleteFunc(list, func(p place) bool { return !slices.Contains(only, p.id) })
 	}
-	slices.Sort(ids)
-	slices.Sort(cats)
+	slices.SortFunc(list, func(a, b place) int { return strings.Compare(a.id, b.id) })
 
 	notes := c.vaultIndex()
-	cards := make([]*card, len(ids))
+	cards := make([]*card, len(list))
 	sem := make(chan struct{}, scanWorkers)
 	var wg sync.WaitGroup
-	for i, id := range ids {
+	for i, p := range list {
 		wg.Go(func() {
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			cards[i] = c.makeCard(id, entries[id], notes)
+			cards[i] = c.makeCard(p, notes)
 		})
 	}
 	wg.Wait()
-	if cats == nil {
-		cats = []string{}
-	}
 	return &board{
 		Generated:  c.now.Format(time.RFC3339),
 		Root:       c.root,
-		Registry:   c.registry,
 		Statuses:   statuses,
-		Categories: cats,
+		Categories: nonNil(cats),
 		Projects:   cards,
 	}, nil
 }
 
-func (c *config) makeCard(id string, p *project, notes map[string]string) *card {
-	cd := &card{ID: id, Untriaged: p == nil}
-	if p == nil {
-		cd.Name = filepath.Base(filepath.FromSlash(id))
-	} else {
-		cd.Name, cd.Status, cd.Summary, cd.LeftOff, cd.Next, cd.BlockedOn = p.Name, p.Status, p.Summary, p.LeftOff, p.Next, p.BlockedOn
-		cd.OpenLoops, cd.Tags, cd.Related = p.OpenLoops, p.Tags, p.Related
-		cd.Links = maps(p.Links)
-		cd.Hidden, cd.Pinned, cd.Updated = p.Hidden, p.Pinned, p.Updated
-		cd.Comments = p.Comments
+func (c *config) makeCard(p place, notes map[string]string) *card {
+	cd := &card{ID: p.id, Name: filepath.Base(p.dir), Untracked: !p.tracked, Links: map[string]string{}, Tasks: []*task{}, Notes: []*task{}, WaitingOn: []string{}}
+	var active time.Time
+	if p.tracked {
+		// An unreadable Project.md leaves a card without a status, in the inbox;
+		// validate says why.
+		if pr, err := p.read(); err == nil {
+			cd.Name, cd.Status, cd.Summary, cd.Stands = pr.Name, pr.Status, pr.Summary, pr.Stands
+			cd.Tags, cd.Links, cd.Related = pr.Tags, pr.Links, pr.Related
+			cd.Hidden, cd.Pinned, cd.Updated = pr.Hidden, pr.Pinned, pr.Updated
+			active = parseTime(pr.Updated)
+		}
+		cd.Backlog, cd.Prefix = p.home, readSettings(p.backlog()).prefix
+		all, _ := p.tasks()
+		for _, t := range all {
+			if t.updated.After(active) {
+				active = t.updated
+			}
+			cd.add(t, c.now)
+		}
+		cd.Next = nextTask(cd.Tasks)
 	}
-	if cd.Comments == nil {
-		cd.Comments = []*comment{}
-	}
-	cd.OpenLoops, cd.Tags, cd.Related = nonNil(cd.OpenLoops), nonNil(cd.Tags), nonNil(cd.Related)
-	if cd.Links == nil {
-		cd.Links = map[string]string{}
-	}
-	cd.Facts = c.scanFacts(id, cd.Links["vault"], notes)
+	cd.Tags, cd.Related = nonNil(cd.Tags), nonNil(cd.Related)
+	cd.Facts = c.scanFacts(p, cd.Links["vault"], notes, active)
 	cd.Warnings = warnings(cd)
 	return cd
 }
 
-func maps(m map[string]string) map[string]string {
-	out := make(map[string]string, len(m))
-	for k, v := range m {
-		out[k] = v
+func (cd *card) add(t *task, now time.Time) {
+	if t.has(labelNote) {
+		cd.Notes = append(cd.Notes, t)
+		return
 	}
-	return out
+	switch t.Stage {
+	case stageDone:
+		cd.Counts.Done++
+		return
+	case stageDoing:
+		cd.Counts.Doing++
+	default:
+		cd.Counts.Todo++
+	}
+	cd.Tasks = append(cd.Tasks, t)
+	cd.Counts.Questions += len(t.Questions)
+	if dueSoon(t, now) {
+		cd.Counts.Due++
+	}
+	if t.has(labelWaiting) {
+		cd.WaitingOn = append(cd.WaitingOn, t.Title)
+	}
 }
 
 func nonNil(s []string) []string {
@@ -281,10 +250,8 @@ func nonNil(s []string) []string {
 func warnings(cd *card) []string {
 	w := []string{}
 	f := &cd.Facts
-	if cd.Untriaged {
-		w = append(w, "untriaged")
-	} else if !f.Exists {
-		w = append(w, "missing")
+	if cd.Untracked {
+		w = append(w, "untracked")
 	}
 	if g := f.Git; g != nil {
 		if g.Dirty > 0 {
@@ -297,51 +264,44 @@ func warnings(cd *card) []string {
 	if cd.Status == "active" && f.DaysIdle != nil && *f.DaysIdle > 21 {
 		w = append(w, "stale")
 	}
-	// The board shows the vault's next action in place of next, so either counts.
-	hasNext := cd.Next != "" || (f.Vault != nil && f.Vault.NextAction != "")
-	if (cd.Status == "active" || cd.Status == "paused" || cd.Status == "waiting") && !hasNext {
+	if (cd.Status == "active" || cd.Status == "paused" || cd.Status == "waiting") && nextStep(cd) == "" {
 		w = append(w, "no-next")
 	}
 	return w
 }
 
-func (c *config) scanFacts(id, vaultLink string, notes map[string]string) facts {
-	path := c.projectPath(id)
-	cat, _, _ := strings.Cut(id, "/")
-	f := facts{Path: path, Category: cat, Docs: []string{}}
-	if st, err := os.Stat(path); err == nil && st.IsDir() {
-		f.Exists = true
+// scanFacts reads what the folder itself shows. active is the last change to the
+// project's backlog, which the folder's own dates leave out.
+func (c *config) scanFacts(p place, vaultLink string, notes map[string]string, active time.Time) facts {
+	path := p.dir
+	cat, _, _ := strings.Cut(p.id, "/")
+	f := facts{Path: path, Category: cat, Docs: []string{}, last: active}
+	for _, d := range docNames {
+		if st, err := os.Stat(filepath.Join(path, d)); err == nil && !st.IsDir() {
+			f.Docs = append(f.Docs, d)
+		}
 	}
-	if f.Exists {
-		for _, d := range docNames {
-			if st, err := os.Stat(filepath.Join(path, d)); err == nil && !st.IsDir() {
-				f.Docs = append(f.Docs, d)
-			}
-		}
-		// A project is its own repo, or a folder in its category's (mtg/zeta-proxies
-		// in the repo mtg), which has the session log too.
-		top := path
-		if !exists(filepath.Join(path, ".git")) && exists(filepath.Join(filepath.Dir(path), ".git")) {
-			top = filepath.Dir(path)
-		}
-		if exists(filepath.Join(top, ".git")) {
-			var newest time.Time
-			f.Git, newest = scanGit(path, top)
-			f.bump(newest)
-		}
-		if f.Git == nil {
-			f.bump(newestFile(path, walkCap))
-		}
-		var newest time.Time
-		if f.Log, newest = scanLog(filepath.Join(path, "llm-sessions")); f.Log == nil && top != path {
-			f.Log, newest = scanLog(filepath.Join(top, "llm-sessions"))
-		}
-		f.bump(newest)
+	// A project is its own repo, or a folder in its category's (mtg/zeta-proxies
+	// in the repo mtg), which has the session log too.
+	top := path
+	if !exists(filepath.Join(path, ".git")) && exists(filepath.Join(filepath.Dir(path), ".git")) {
+		top = filepath.Dir(path)
 	}
 	var newest time.Time
+	if exists(filepath.Join(top, ".git")) {
+		f.Git, newest = scanGit(path, top)
+		f.bump(newest)
+	}
+	if f.Git == nil {
+		f.bump(newestFile(path, walkCap))
+	}
+	if f.Log, newest = scanLog(filepath.Join(path, "llm-sessions")); f.Log == nil && top != path {
+		f.Log, newest = scanLog(filepath.Join(top, "llm-sessions"))
+	}
+	f.bump(newest)
 	f.Claude, newest = c.scanClaude(path)
 	f.bump(newest)
-	if f.last.IsZero() && f.Exists {
+	if f.last.IsZero() {
 		// An empty folder: when it was made or last emptied.
 		if st, err := os.Stat(path); err == nil {
 			f.bump(st.ModTime())
@@ -349,7 +309,7 @@ func (c *config) scanFacts(id, vaultLink string, notes map[string]string) facts 
 	}
 	f.Vault = c.scanVault(path, vaultLink, notes)
 	if !f.last.IsZero() {
-		f.LastActivity = f.last.Format(time.RFC3339)
+		f.LastActivity = f.last.In(time.Local).Format(time.RFC3339)
 		days := daysBetween(f.last, c.now)
 		f.DaysIdle = &days
 	}
@@ -428,11 +388,13 @@ func gitOut(dir string, args ...string) (string, error) {
 // scanGit reads a repo's state; newest is the latest of its last commit and the
 // mtimes of its changed and untracked files. top is the repo's root; for a dir below it, changed files and
 // commits are those under dir, while ahead and behind are the whole repo's.
+// Commits to the backlog alone aren't work on the project, so they don't count.
 func scanGit(dir, top string) (*gitFacts, time.Time) {
 	var under []string
 	if dir != top {
 		under = []string{"--", "."}
 	}
+	work := []string{"--", ".", ":(exclude)" + backlogDir}
 	out, err := gitCmd(dir, append([]string{"status", "--porcelain=v2", "--branch", "-z"}, under...)...).Output()
 	if err != nil {
 		return nil, time.Time{}
@@ -443,6 +405,9 @@ func scanGit(dir, top string) (*gitFacts, time.Time) {
 	var newest time.Time
 	budget := dirtyWalkCap
 	for _, p := range st.paths {
+		if strings.HasPrefix(p, backlogDir+"/") || strings.Contains(p, "/"+backlogDir+"/") {
+			continue // the tasks carry their own dates
+		}
 		full := filepath.Join(top, filepath.FromSlash(strings.TrimSuffix(p, "/")))
 		info, err := os.Lstat(full)
 		if err != nil {
@@ -458,7 +423,7 @@ func scanGit(dir, top string) (*gitFacts, time.Time) {
 			budget /= 2
 		}
 	}
-	if log, err := gitOut(dir, append([]string{"log", "-n", strconv.Itoa(maxRecent), "--format=%cI%x09%s"}, under...)...); err == nil {
+	if log, err := gitOut(dir, append([]string{"log", "-n", strconv.Itoa(maxRecent), "--format=%cI%x09%s"}, work...)...); err == nil {
 		for _, line := range strings.Split(log, "\n") {
 			date, subject, ok := strings.Cut(line, "\t")
 			if !ok {
@@ -473,7 +438,7 @@ func scanGit(dir, top string) (*gitFacts, time.Time) {
 		if t, err := time.Parse(time.RFC3339, last.Date); err == nil && t.After(newest) {
 			newest = t
 		}
-		if n, err := gitOut(dir, append([]string{"rev-list", "--count", "--since=30.days.ago", "HEAD"}, under...)...); err == nil {
+		if n, err := gitOut(dir, append([]string{"rev-list", "--count", "--since=30.days.ago", "HEAD"}, work...)...); err == nil {
 			g.Commits30d, _ = strconv.Atoi(strings.TrimSpace(n))
 		}
 	}
@@ -704,7 +669,8 @@ func (c *config) vaultIndex() map[string]string {
 			if err != nil {
 				return nil
 			}
-			folder := frontmatter(b)["folder"]
+			f, _ := parseFront(b)
+			folder := f.str("folder")
 			if folder == "" {
 				return nil
 			}
@@ -746,39 +712,9 @@ func readHead(path string, n int) ([]byte, error) {
 	return buf[:k], nil
 }
 
-// frontmatter parses the top-level key: value lines between a file's opening
-// --- lines; nested and list lines are skipped.
-func frontmatter(b []byte) map[string]string {
-	m := map[string]string{}
-	s := strings.ReplaceAll(string(b), "\r\n", "\n")
-	rest, ok := strings.CutPrefix(s, "---\n")
-	if !ok {
-		return m
-	}
-	end := strings.Index(rest, "\n---")
-	if end < 0 {
-		return m
-	}
-	for _, line := range strings.Split(rest[:end], "\n") {
-		if line == "" || line[0] == ' ' || line[0] == '\t' || line[0] == '-' || line[0] == '#' {
-			continue
-		}
-		k, v, ok := strings.Cut(line, ":")
-		if !ok {
-			continue
-		}
-		v = strings.TrimSpace(v)
-		if len(v) >= 2 && (v[0] == '"' && v[len(v)-1] == '"' || v[0] == '\'' && v[len(v)-1] == '\'') {
-			v = v[1 : len(v)-1]
-		}
-		m[strings.TrimSpace(k)] = v
-	}
-	return m
-}
-
 var openTask = regexp.MustCompile(`^\s*[-*+] \[ \] (.*\S)`)
 
-// scanVault finds the project's vault note: the registry's links.vault, else a
+// scanVault finds the project's vault note: the link named vault in Project.md, else a
 // note whose frontmatter names the folder. It lists the note's open tasks. A
 // links.vault of "Note.md#Heading" takes the tasks under that heading only, for
 // a note several projects share.

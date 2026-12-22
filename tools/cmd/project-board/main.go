@@ -1,15 +1,14 @@
 // Command project-board is a kanban board over every project folder under
 // ~/Desktop/projects/<category>/<name>. For each project it shows what it is,
-// which state it is in, where Jonas left off and the next concrete step, plus
-// facts scanned fresh from disk: git state, Claude Code sessions, the
-// llm-sessions log and open tasks in the linked Obsidian note.
+// which state it is in, where the work stands and the next task, plus facts
+// scanned fresh from disk: git state, Claude Code sessions, the llm-sessions log
+// and open tasks in the linked Obsidian note.
 //
-// The curated part lives in <root>/projects.json, the registry, which people
-// and Claude edit (by hand, with `project-board set`, or from the board in the
-// browser). Cards also carry comments, left on the board for Claude and
-// answered from the CLI (comments.go). Scanned facts are never stored. `serve`
-// runs the board on localhost from the embedded board.html; `html` writes a
-// read-only snapshot of it with the data inlined.
+// It stores nothing itself. Each project tracks its work with Backlog.md, one
+// Markdown file per task in <project>/backlog/tasks, and says what it is in
+// backlog/docs/Project.md (project.go, tasks.go). The board reads those files
+// and writes back to them. `serve` runs it on localhost from the embedded
+// board.html; `html` writes a read-only snapshot with the data inlined.
 package main
 
 import (
@@ -24,7 +23,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -32,9 +30,10 @@ import (
 
 const usage = `project-board: a kanban board over ~/Desktop/projects/<category>/<name>.
 
-The curated state (status, summary, where you left off, next step) lives in
-<root>/projects.json; git, Claude sessions, the llm-sessions log and Obsidian
-tasks are scanned fresh every time.
+Each project keeps its own state with Backlog.md, and the board only reads it:
+tasks in <project>/backlog/tasks, and what the project is, its status and where
+it stands in backlog/docs/Project.md. Git, Claude sessions, the llm-sessions log
+and Obsidian tasks are scanned fresh every time.
 
   project-board [serve] [--port N] [--no-open]
                          serve the board on 127.0.0.1 (default port 7777) and
@@ -44,54 +43,57 @@ tasks are scanned fresh every time.
                          dropped projects only with --all
   project-board show [ID|PATH]
                          one project's card as text
-  project-board set [ID|PATH] [--status S] [--summary T] [--left-off T]
-                    [--next T] [--blocked-on T] [--name T] [--add-loop T]
-                    [--drop-loop N|TEXT] [--tag T] [--pin|--unpin] [--hide|--unhide]
-                         change curated fields. --add-loop, --drop-loop and --tag
-                         repeat; --tag -T removes a tag; --drop-loop takes the
-                         loop's number (as show lists it) or its text. A folder
-                         with no entry gets one (status paused unless given).
+  project-board init [ID|PATH] [--name T] [--prefix P] [--local] [--folders A,B]
+                     [any option of set]
+                         start tracking a folder: a backlog, if it has none, and
+                         its Project.md (status paused unless given). --prefix is
+                         the task prefix, letters only and unique (default: from
+                         the folder's name). --local keeps backlog/ out of git,
+                         for a public repo or someone else's. --folders is for a
+                         category that is one repo with one backlog (mtg): the
+                         folders it covers, the project's own first
+  project-board set [ID|PATH] [--status S] [--summary T] [--stands T] [--name T]
+                    [--tag T] [--link NAME=URL] [--related ID]
+                    [--pin|--unpin] [--hide|--unhide]
+                         change Project.md. --stands is where the work stands.
+                         --tag, --link and --related repeat; --tag -T and
+                         --related -ID remove one, --link NAME= too
+  project-board notes [--all] [--json]
+                         notes left on cards for Claude and not yet answered;
+                         --all adds the answered ones
+  project-board note [ID|PATH] TEXT
+                         leave one, as the board's note box does
+  project-board questions
+                         every unanswered question on a task, in all projects
   project-board scan [--json]
                          print the scan; --json prints the /api/board payload
   project-board html [-o FILE]
                          write the static snapshot (default <root>/board.html)
-  project-board validate check projects.json: parse, unique ids, known statuses,
-                         ids that match no folder, field lengths
+  project-board validate check every backlog: Project.md, known statuses, unique
+                         task prefixes, readable tasks
 
-Comments are notes left on a card for Claude, queued until a pass over the
-board deals with them (the project-board skill, "process the board"):
+Tasks are changed with backlog, in the project's folder:
 
-  project-board comments [--all] [--json]
-                         the queue: open comments by project, each with its id
-                         and the replies so far; --all adds resolved and
-                         dismissed ones
-  project-board comment [ID|PATH] TEXT
-                         queue a comment, as the board's comment box does
-  project-board resolve COMMENT [TEXT]
-                         done; TEXT is the reply saying what changed
-  project-board dismiss COMMENT TEXT
-                         won't do; TEXT says why
-  project-board reply COMMENT TEXT
-                         answer and leave it open, e.g. with a question
-  project-board reopen COMMENT [TEXT]
-                         put it back in the queue
+  backlog task create "Title" -d "Why" --priority high --due-date 2027-01-31
+  backlog task edit ID -s "In Progress"      backlog task ask ID "Question?"
+  backlog task edit ID -s Done --final-summary "What came of it"
 
-COMMENT is a comment's id or a unique start of it (3+ characters). The board
-writes replies as the owner, the CLI as Claude; the owner's reply to a closed
-comment reopens it.
+The board's next task is the first open one that nothing blocks: in progress
+first, then by priority, due date and order. Labels it knows: waiting (for
+something outside), deferred (not now), owner (Jonas's to do), note (a note for
+Claude; answer it with Done and a final summary, or ask on it).
 
-A registry links.vault of "Note.md#Heading" takes the note's open tasks from
-that section only, for a vault note several projects share.
+A link named vault, "Note.md#Heading", takes the vault note's open tasks from
+that section only, for a note several projects share.
 
 ID|PATH is an id (code/edh.land), a unique folder or project name (edh.land),
-or a path; any path inside a project means that project. show and set default
-to the project of the current folder.
+or a path; any path inside a project means that project. Without one it is the
+project of the current folder.
 
 Statuses, in column order: active, waiting, paused, idea, live, done, dropped.
 
 Every command takes --root DIR (default $PROJECT_BOARD_ROOT, else
-~/Desktop/projects) and --registry FILE (default $PROJECT_BOARD_REGISTRY, else
-<root>/projects.json). The vault is $PROJECT_BOARD_VAULT, else Jonas' vault in
+~/Desktop/projects). The vault is $PROJECT_BOARD_VAULT, else Jonas' vault in
 iCloud; it is skipped when absent.
 `
 
@@ -108,8 +110,9 @@ type app struct {
 	cwd            string
 	now            func() time.Time
 	openURL        func(string) error
+	backlog        func(dir string, args ...string) (string, error)
 
-	root, registry string // --root, --registry
+	root string // --root
 }
 
 func main() {
@@ -118,7 +121,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "project-board:", err)
 		os.Exit(1)
 	}
-	a := &app{stdout: os.Stdout, stderr: os.Stderr, getenv: os.Getenv, cwd: cwd, now: time.Now, openURL: openBrowser}
+	a := &app{stdout: os.Stdout, stderr: os.Stderr, getenv: os.Getenv, cwd: cwd, now: time.Now, openURL: openBrowser, backlog: runBacklog}
 	os.Exit(a.run(os.Args[1:]))
 }
 
@@ -144,12 +147,14 @@ func (a *app) run(args []string) int {
 			err = a.html(args)
 		case "validate":
 			err = a.validate(args)
-		case "comments":
-			err = a.comments(args)
-		case "comment":
-			err = a.comment(args)
-		case "reply", "resolve", "dismiss", "reopen":
-			err = a.answer(cmd, args)
+		case "init":
+			err = a.init(args)
+		case "notes":
+			err = a.notes(args)
+		case "note":
+			err = a.note(args)
+		case "questions":
+			err = a.questions(args)
 		case "help":
 			fmt.Fprint(a.stdout, usage)
 		default:
@@ -167,11 +172,11 @@ func (a *app) run(args []string) int {
 	return 0
 }
 
-// leadingGlobals takes --root and --registry given before the command.
+// leadingGlobals takes --root given before the command.
 func (a *app) leadingGlobals(args []string) ([]string, error) {
 	for len(args) > 0 {
 		name, val, hasVal := strings.Cut(strings.TrimLeft(args[0], "-"), "=")
-		if !strings.HasPrefix(args[0], "-") || (name != "root" && name != "registry") {
+		if !strings.HasPrefix(args[0], "-") || name != "root" {
 			break
 		}
 		if !hasVal {
@@ -181,21 +186,16 @@ func (a *app) leadingGlobals(args []string) ([]string, error) {
 			val, args = args[1], args[1:]
 		}
 		args = args[1:]
-		if name == "root" {
-			a.root = val
-		} else {
-			a.registry = val
-		}
+		a.root = val
 	}
 	return args, nil
 }
 
-// flags makes a command's flag set with the global flags on it.
+// flags makes a command's flag set with the global flag on it.
 func (a *app) flags(name string) *flag.FlagSet {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&a.root, "root", a.root, "projects folder")
-	fs.StringVar(&a.registry, "registry", a.registry, "projects.json")
 	return fs
 }
 
@@ -230,7 +230,6 @@ func (a *app) config() *config {
 	c := &config{home: home, now: a.now()}
 	c.root = firstOf(a.root, a.getenv("PROJECT_BOARD_ROOT"), filepath.Join(home, "Desktop", "projects"))
 	c.root = a.abs(c.expandHome(c.root))
-	c.registry = a.abs(c.expandHome(firstOf(a.registry, a.getenv("PROJECT_BOARD_REGISTRY"), filepath.Join(c.root, "projects.json"))))
 	c.vault = firstOf(a.getenv("PROJECT_BOARD_VAULT"), filepath.Join(home, "Library", "Mobile Documents", "iCloud~md~obsidian", "Documents", "Jonas' vault"))
 	c.vault = a.abs(c.expandHome(c.vault))
 	c.claudeDir = a.abs(c.expandHome(firstOf(a.getenv("CLAUDE_CONFIG_DIR"), filepath.Join(home, ".claude"))))
@@ -253,67 +252,80 @@ func firstOf(vals ...string) string {
 	return ""
 }
 
-// resolve turns ID|PATH into a project id: an id, a path (".", relative,
-// absolute; anywhere inside a project), or a unique folder or project name.
-// An empty arg is the current folder.
-func (a *app) resolve(c *config, reg *registry, arg string) (string, error) {
-	ids, _, err := folders(c.root)
+// find turns ID|PATH into a project: an id, a path (".", relative, absolute;
+// anywhere inside a project), or a unique folder or project name. An empty arg
+// is the current folder.
+func (a *app) find(c *config, arg string) (place, error) {
+	list, _, covered, err := c.places()
 	if err != nil {
-		return "", err
+		return place{}, err
 	}
-	known := map[string]bool{}
-	for _, id := range ids {
-		known[id] = true
-	}
-	for _, p := range reg.Projects {
-		if p.ID != "" {
-			known[p.ID] = true
+	byID := func(id string) (place, bool) {
+		if main, ok := covered[id]; ok {
+			id = main
 		}
+		i := slices.IndexFunc(list, func(p place) bool { return p.id == id })
+		if i < 0 {
+			return place{}, false
+		}
+		return list[i], true
+	}
+	byPath := func(path string) (place, error) {
+		id, err := a.pathID(c, path)
+		if err != nil {
+			return place{}, err
+		}
+		p, ok := byID(id)
+		if !ok {
+			return place{}, fmt.Errorf("no folder %s under %s", id, c.root)
+		}
+		return p, nil
 	}
 	if arg == "" {
-		return a.pathID(c, a.cwd)
+		return byPath(a.cwd)
 	}
-	if known[arg] {
-		return arg, nil
+	if p, ok := byID(arg); ok {
+		return p, nil
 	}
 	if strings.HasPrefix(arg, ".") || strings.HasPrefix(arg, "~") || filepath.IsAbs(arg) {
-		return a.pathID(c, c.expandHome(arg))
+		return byPath(c.expandHome(arg))
 	}
-	if strings.Contains(arg, "/") {
-		if _, err := os.Stat(a.abs(arg)); err == nil {
-			return a.pathID(c, arg)
-		}
-		return "", fmt.Errorf("no project %q under %s", arg, c.root)
-	}
-	var matches []string
-	for _, fold := range []bool{false, true} {
-		for id := range known {
-			name := id[strings.LastIndex(id, "/")+1:]
-			if p := reg.find(id); p != nil && (p.Name == arg || fold && strings.EqualFold(p.Name, arg)) {
-				name = arg
+	if !strings.Contains(arg, "/") {
+		for _, same := range []func(a, b string) bool{func(a, b string) bool { return a == b }, strings.EqualFold} {
+			var matches []place
+			for _, p := range list {
+				if same(filepath.Base(p.dir), arg) || p.tracked && same(readSettings(p.backlog()).name, arg) {
+					matches = append(matches, p)
+				}
 			}
-			if name == arg || fold && strings.EqualFold(name, arg) {
-				matches = append(matches, id)
+			if len(matches) == 1 {
+				return matches[0], nil
+			}
+			if len(matches) > 1 {
+				var ids []string
+				for _, p := range matches {
+					ids = append(ids, p.id)
+				}
+				return place{}, fmt.Errorf("%q matches several projects: %s", arg, strings.Join(ids, ", "))
 			}
 		}
-		if len(matches) > 0 {
-			break
-		}
 	}
-	slices.Sort(matches)
-	switch {
-	case len(matches) == 1:
-		return matches[0], nil
-	case len(matches) > 1:
-		return "", fmt.Errorf("%q matches several projects: %s", arg, strings.Join(matches, ", "))
+	if exists(a.abs(arg)) {
+		return byPath(arg)
 	}
-	if _, err := os.Stat(a.abs(arg)); err == nil {
-		return a.pathID(c, arg)
-	}
-	return "", fmt.Errorf("no project %q under %s", arg, c.root)
+	return place{}, fmt.Errorf("no project %q under %s", arg, c.root)
 }
 
-// pathID maps any path inside <root>/<category>/<name> to that project's id.
+// findTracked is find for a command that needs the project's backlog.
+func (a *app) findTracked(c *config, arg string) (place, error) {
+	p, err := a.find(c, arg)
+	if err == nil && !p.tracked {
+		err = fmt.Errorf("%s isn't tracked yet: project-board init %s", p.id, shellQuote(p.id))
+	}
+	return p, err
+}
+
+// pathID maps any path inside <root>/<category>/<name> to that folder's id.
 func (a *app) pathID(c *config, p string) (string, error) {
 	p = a.abs(p)
 	rel, ok := within(c.root, p)
@@ -331,7 +343,7 @@ func (a *app) pathID(c *config, p string) (string, error) {
 	if len(parts) < 2 {
 		return "", fmt.Errorf("%s is a category folder, not a project: cd into a project or name one", p)
 	}
-	if skipName(parts[0]) || skipName(parts[1]) || parts[0] == "llm-sessions" {
+	if skipName(parts[0]) || skipName(parts[1]) {
 		return "", fmt.Errorf("%s isn't a project folder", p)
 	}
 	return parts[0] + "/" + parts[1], nil
@@ -401,16 +413,22 @@ func (a *app) list(args []string) error {
 				mark = "*"
 			}
 			text := cd.Summary
-			if text == "" && !cd.Untriaged {
+			if text == "" && !cd.Untracked {
 				text = cd.Name
 			}
 			line := fmt.Sprintf(" %s %-*s  %-5s  %s", mark, width, cd.ID, idle(cd.Facts.DaysIdle), text)
 			if cd.Hidden {
 				line += " (hidden)"
 			}
-			w := slices.DeleteFunc(slices.Clone(cd.Warnings), func(s string) bool { return s == "untriaged" })
-			if n := openCount(cd.Comments); n > 0 {
-				w = append(w, pluralize(n, "open comment"))
+			w := slices.DeleteFunc(slices.Clone(cd.Warnings), func(s string) bool { return s == "untracked" })
+			if n := queued(cd.Notes); n > 0 {
+				w = append(w, pluralize(n, "note")+" for Claude")
+			}
+			if n := cd.Counts.Questions; n > 0 {
+				w = append(w, pluralize(n, "question")+" for you")
+			}
+			if n := cd.Counts.Due; n > 0 {
+				w = append(w, fmt.Sprintf("%d due", n))
 			}
 			if len(w) > 0 {
 				line += "  [" + strings.Join(w, ", ") + "]"
@@ -444,12 +462,11 @@ func sortCards(cards []*card) {
 	})
 }
 
-// nextStep is what the board shows as next: the registry's next, else the
-// vault note's first open task. The registry wins because it is rewritten at
-// every session end, while a vault note's top task can sit there for months.
+// nextStep is what the board shows as next: the backlog's next task, else the
+// vault note's first open one.
 func nextStep(cd *card) string {
-	if cd.Next != "" {
-		return cd.Next
+	if cd.Next != nil {
+		return cd.Next.Title
 	}
 	if v := cd.Facts.Vault; v != nil {
 		return v.NextAction
@@ -483,39 +500,34 @@ func (a *app) show(args []string) error {
 		return fmt.Errorf("show: unexpected argument %q", pos[1])
 	}
 	c := a.config()
-	reg, err := loadRegistry(c.registry)
+	p, err := a.find(c, firstOf(pos...))
 	if err != nil {
 		return err
 	}
-	id, err := a.resolve(c, reg, firstOf(pos...))
-	if err != nil {
-		return err
-	}
-	b, err := c.buildBoard(id)
+	b, err := c.buildBoard(p.id)
 	if err != nil {
 		return err
 	}
 	if len(b.Projects) == 0 {
-		return fmt.Errorf("no project %s", id)
+		return fmt.Errorf("no project %s", p.id)
 	}
 	printCard(a.stdout, b.Projects[0])
 	return nil
 }
 
 var warningText = map[string]string{
-	"untriaged":   "no entry in projects.json yet",
-	"missing":     "the folder is gone",
+	"untracked":   "no backlog yet (project-board init)",
 	"uncommitted": "uncommitted changes",
 	"unpushed":    "commits not pushed",
 	"stale":       "active but untouched for over 3 weeks",
-	"no-next":     "no next step",
+	"no-next":     "no task ready to start",
 }
 
 func printCard(w io.Writer, cd *card) {
 	f := cd.Facts
 	st := cd.Status
-	if cd.Untriaged {
-		st = "untriaged"
+	if cd.Untracked {
+		st = "untracked"
 	}
 	head := fmt.Sprintf("%s (%s)  %s", cd.Name, cd.ID, st)
 	if cd.Pinned {
@@ -534,16 +546,17 @@ func printCard(w io.Writer, cd *card) {
 			fmt.Fprintf(w, "%-15s%s\n", label+":", v)
 		}
 	}
-	field("left off", cd.LeftOff)
-	field("next", cd.Next)
-	if v := f.Vault; v != nil && v.NextAction != "" && v.NextAction != cd.Next {
-		field("vault next", v.NextAction)
-	}
-	field("blocked on", cd.BlockedOn)
-	if len(cd.OpenLoops) > 0 {
-		fmt.Fprintln(w, "open loops:")
-		for i, l := range cd.OpenLoops {
-			fmt.Fprintf(w, "  %d. %s\n", i+1, l)
+	field("stands", strings.ReplaceAll(cd.Stands, "\n", "\n"+strings.Repeat(" ", 15)))
+	field("next", nextStep(cd))
+	field("waiting on", strings.Join(cd.WaitingOn, "; "))
+	if !cd.Untracked {
+		field("tasks", fmt.Sprintf("%d to do, %d in progress, %d done", cd.Counts.Todo, cd.Counts.Doing, cd.Counts.Done))
+		for i, t := range cd.Tasks {
+			if i == maxShown {
+				fmt.Fprintf(w, "  … %d more: cd %s && backlog task list --plain\n", len(cd.Tasks)-i, shellQuote(cd.Backlog))
+				break
+			}
+			printTask(w, t)
 		}
 	}
 	field("tags", strings.Join(cd.Tags, ", "))
@@ -560,18 +573,15 @@ func printCard(w io.Writer, cd *card) {
 	}
 	field("related", strings.Join(cd.Related, ", "))
 	field("updated", cd.Updated)
-	if len(cd.Comments) > 0 {
-		fmt.Fprintln(w, "comments:")
-		for _, cm := range cd.Comments {
-			printComment(w, cm, "  ")
+	if len(cd.Notes) > 0 {
+		fmt.Fprintln(w, "notes for Claude:")
+		for _, t := range cd.Notes {
+			printNote(w, t, "  ")
 		}
 	}
 	fmt.Fprintln(w)
 
 	field("path", f.Path)
-	if !f.Exists {
-		fmt.Fprintln(w, "(the folder doesn't exist)")
-	}
 	if f.LastActivity != "" {
 		field("last activity", fmt.Sprintf("%s (%s)", shortTime(f.LastActivity), idle(f.DaysIdle)))
 	}
@@ -624,9 +634,7 @@ func printCard(w io.Writer, cd *card) {
 		}
 		field("warnings", strings.Join(ws, "; "))
 	}
-	if f.Exists {
-		field("resume", fmt.Sprintf("cd %s && claude --continue", shellQuote(f.Path)))
-	}
+	field("resume", fmt.Sprintf("cd %s && claude --continue", shellQuote(f.Path)))
 }
 
 func shortTime(s string) string {
@@ -652,154 +660,329 @@ type listFlag []string
 func (l *listFlag) String() string     { return strings.Join(*l, ", ") }
 func (l *listFlag) Set(v string) error { *l = append(*l, v); return nil }
 
+// fieldFlags are the flags of set and init that change Project.md.
+type fieldFlags struct {
+	fs                       *flag.FlagSet
+	str                      map[string]*string
+	tags, links, related     listFlag
+	pin, unpin, hide, unhide *bool
+}
+
+func newFieldFlags(fs *flag.FlagSet) *fieldFlags {
+	ff := &fieldFlags{fs: fs, str: map[string]*string{}}
+	for _, name := range []string{"status", "summary", "stands", "name"} {
+		ff.str[name] = fs.String(name, "", name)
+	}
+	fs.Var(&ff.tags, "tag", "add a tag (-T removes it)")
+	fs.Var(&ff.links, "link", "NAME=URL")
+	fs.Var(&ff.related, "related", "a project's id (-ID removes it)")
+	ff.pin, ff.unpin = fs.Bool("pin", false, ""), fs.Bool("unpin", false, "")
+	ff.hide, ff.unhide = fs.Bool("hide", false, ""), fs.Bool("unhide", false, "")
+	return ff
+}
+
+// patch turns the flags given into a patch of p, whose Project.md exists.
+func (ff *fieldFlags) patch(p place) (map[string]json.RawMessage, error) {
+	if *ff.pin && *ff.unpin || *ff.hide && *ff.unhide {
+		return nil, errors.New("--pin/--unpin and --hide/--unhide each take one side")
+	}
+	pr, err := p.read()
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]json.RawMessage{}
+	put := func(k string, v any) { out[k], _ = json.Marshal(v) }
+	edit := func(list, changes []string) []string {
+		list = slices.Clone(list)
+		for _, v := range changes {
+			if rm, ok := strings.CutPrefix(v, "-"); ok {
+				list = slices.DeleteFunc(list, func(x string) bool { return x == rm })
+			} else {
+				list = append(list, v)
+			}
+		}
+		return list
+	}
+	ff.fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "status", "summary", "stands", "name":
+			put(f.Name, *ff.str[f.Name])
+		case "tag":
+			put("tags", edit(pr.Tags, ff.tags))
+		case "related":
+			put("related", edit(pr.Related, ff.related))
+		case "link":
+			for _, l := range ff.links {
+				name, url, ok := strings.Cut(l, "=")
+				if !ok || name == "" {
+					err = fmt.Errorf("--link %q: give NAME=URL", l)
+				}
+				pr.Links[name] = url
+			}
+			put("links", pr.Links)
+		case "pin", "unpin":
+			put("pinned", *ff.pin)
+		case "hide", "unhide":
+			put("hidden", *ff.hide)
+		}
+	})
+	return out, err
+}
+
 func (a *app) set(args []string) error {
 	fs := a.flags("set")
-	str := map[string]*string{}
-	for flagName, field := range map[string]string{"status": "status", "summary": "summary", "left-off": "left_off", "next": "next", "blocked-on": "blocked_on", "name": "name"} {
-		str[field] = fs.String(flagName, "", field)
-	}
-	var addLoops, dropLoops, tags listFlag
-	fs.Var(&addLoops, "add-loop", "add an open loop")
-	fs.Var(&dropLoops, "drop-loop", "drop an open loop by number or text")
-	fs.Var(&tags, "tag", "add a tag (-T removes it)")
-	pin := fs.Bool("pin", false, "")
-	unpin := fs.Bool("unpin", false, "")
-	hide := fs.Bool("hide", false, "")
-	unhide := fs.Bool("unhide", false, "")
+	ff := newFieldFlags(fs)
 	pos, err := parse(fs, args)
 	if err != nil {
+		if strings.Contains(err.Error(), "-next") || strings.Contains(err.Error(), "-loop") || strings.Contains(err.Error(), "-blocked-on") {
+			return errors.New("set: next steps and open loops are tasks now: cd <project> && backlog task create \"Title\" (label waiting for something outside)")
+		}
 		return err
 	}
 	if len(pos) > 1 {
 		return fmt.Errorf("set: unexpected argument %q (quote text values)", pos[1])
 	}
-	if *pin && *unpin || *hide && *unhide {
-		return errors.New("set: --pin/--unpin and --hide/--unhide each take one side")
-	}
-	given := map[string]bool{}
-	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
-
 	c := a.config()
-	reg, err := loadRegistry(c.registry)
+	p, err := a.findTracked(c, firstOf(pos...))
 	if err != nil {
 		return err
 	}
-	id, err := a.resolve(c, reg, firstOf(pos...))
-	if err != nil {
-		return err
-	}
-	p := reg.find(id)
-	created := false
-	if p == nil {
-		if st, err := os.Stat(c.projectPath(id)); err != nil || !st.IsDir() {
-			return fmt.Errorf("no folder %s", c.projectPath(id))
-		}
-		p = &project{ID: id, Name: filepath.Base(c.projectPath(id)), Status: "paused"}
-		reg.Projects = append(reg.Projects, p)
-		created = true
-	}
+	return a.apply(c, p, ff, "updated")
+}
 
-	patch := map[string]json.RawMessage{}
-	var changed []string
-	for _, field := range []string{"name", "status", "summary", "left_off", "next", "blocked_on"} {
-		flagName := strings.ReplaceAll(field, "_", "-")
-		if given[flagName] {
-			patch[field], _ = json.Marshal(*str[field])
-			changed = append(changed, field)
-		}
+func (a *app) apply(c *config, p place, ff *fieldFlags, verb string) error {
+	patch, err := ff.patch(p)
+	if err != nil {
+		return err
 	}
-	for flagName, v := range map[string]bool{"pin": true, "unpin": false} {
-		if given[flagName] {
-			patch["pinned"], _ = json.Marshal(v)
-			changed = append(changed, "pinned")
-		}
-	}
-	for flagName, v := range map[string]bool{"hide": true, "unhide": false} {
-		if given[flagName] {
-			patch["hidden"], _ = json.Marshal(v)
-			changed = append(changed, "hidden")
-		}
-	}
-	if len(dropLoops) > 0 || len(addLoops) > 0 {
-		loops, err := editLoops(p.OpenLoops, dropLoops, addLoops)
-		if err != nil {
-			return err
-		}
-		patch["open_loops"], _ = json.Marshal(loops)
-		changed = append(changed, "open_loops")
-	}
-	if len(tags) > 0 {
-		t := slices.Clone(p.Tags)
-		for _, tag := range tags {
-			if rm, ok := strings.CutPrefix(tag, "-"); ok {
-				t = slices.DeleteFunc(t, func(x string) bool { return x == rm })
-			} else {
-				t = append(t, tag)
-			}
-		}
-		patch["tags"], _ = json.Marshal(t)
-		changed = append(changed, "tags")
-	}
-	if len(patch) == 0 && !created {
+	if len(patch) == 0 && verb == "updated" {
 		return errors.New("set: nothing to change (see project-board --help)")
 	}
-	if err := applyPatch(p, patch); err != nil {
-		return err
+	if len(patch) > 0 {
+		if err := a.patch(p, patch, c.now); err != nil {
+			return err
+		}
 	}
-	p.Updated = a.now().Format("2006-01-02")
-	if err := reg.save(c.registry); err != nil {
-		return err
+	if n := utf8.RuneCountInString(*ff.str["summary"]); n > maxSummary {
+		fmt.Fprintf(a.stderr, "project-board: warning: summary is %d characters (limit %d)\n", n, maxSummary)
 	}
-	for _, w := range lengthWarnings(p) {
-		fmt.Fprintf(a.stderr, "project-board: warning: %s: %s\n", id, w)
-	}
-	verb := "updated"
-	if created {
-		verb = "added"
-		changed = append([]string{"status " + p.Status}, changed...)
-	}
-	fmt.Fprintf(a.stdout, "%s %s: %s\n", verb, id, strings.Join(slices.Compact(changed), ", "))
+	fmt.Fprintf(a.stdout, "%s %s: %s\n", verb, p.id, strings.Join(sortedKeys(patch), ", "))
 	return nil
 }
 
-// editLoops drops loops (by 1-based number, exact text or a unique piece of
-// text, all matched against the list before any change) and appends new ones.
-func editLoops(loops []string, drops, adds []string) ([]string, error) {
-	remove := map[int]bool{}
-	for _, d := range drops {
-		if n, err := strconv.Atoi(d); err == nil {
-			if n < 1 || n > len(loops) {
-				return nil, fmt.Errorf("--drop-loop %d: there are %d open loops", n, len(loops))
-			}
-			remove[n-1] = true
-			continue
-		}
-		i := slices.Index(loops, d)
-		if i < 0 {
-			var hits []int
-			for j, l := range loops {
-				if strings.Contains(strings.ToLower(l), strings.ToLower(d)) {
-					hits = append(hits, j)
-				}
-			}
-			switch len(hits) {
-			case 0:
-				return nil, fmt.Errorf("--drop-loop %q matches no open loop", d)
-			case 1:
-				i = hits[0]
-			default:
-				return nil, fmt.Errorf("--drop-loop %q matches %d open loops; use its number", d, len(hits))
-			}
-		}
-		remove[i] = true
+func (a *app) init(args []string) error {
+	fs := a.flags("init")
+	ff := newFieldFlags(fs)
+	prefix := fs.String("prefix", "", "task prefix")
+	local := fs.Bool("local", false, "keep backlog/ out of git")
+	folders := fs.String("folders", "", "folders the category's backlog covers")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
 	}
-	var out []string
-	for i, l := range loops {
-		if !remove[i] {
-			out = append(out, l)
+	if len(pos) > 1 {
+		return fmt.Errorf("init: unexpected argument %q (quote text values)", pos[1])
+	}
+	if s := *ff.str["status"]; s != "" && !knownStatus(s) {
+		return fmt.Errorf("unknown status %q: use one of %s", s, strings.Join(statusIDs(), ", "))
+	}
+	c := a.config()
+	p, err := a.find(c, firstOf(pos...))
+	if err != nil {
+		return err
+	}
+	o := initOptions{name: *ff.str["name"], prefix: *prefix, local: *local}
+	if *folders != "" {
+		o.folders = cleanList(strings.Split(*folders, ","))
+		if o.folders[0] != filepath.Base(p.dir) {
+			return fmt.Errorf("init: --folders starts with the project's own folder, %s", filepath.Base(p.dir))
 		}
 	}
-	return append(out, adds...), nil
+	if err := a.initProject(c, p, o); err != nil {
+		return err
+	}
+	if p, err = a.findTracked(c, p.id); err != nil {
+		return err
+	}
+	if err := a.apply(c, p, ff, "tracking"); err != nil {
+		return err
+	}
+	fmt.Fprintf(a.stdout, "tasks %s-1 and up in %s\n", readSettings(p.backlog()).prefix, p.backlog("tasks"))
+	if remote, err := gitOut(p.home, "config", "--get", "remote.origin.url"); err == nil && remote != "" && !*local {
+		fmt.Fprintf(a.stdout, "backlog/ will be committed with the repo (%s); if that is public or not yours, add /backlog/ to .git/info/exclude\n", httpsRemote(remote))
+	}
+	return nil
+}
+
+const maxShown = 15 // tasks show prints
+
+func printTask(w io.Writer, t *task) {
+	mark := " "
+	if t.Stage == stageDoing {
+		mark = "▸"
+	}
+	var extra []string
+	if t.Priority != "" {
+		extra = append(extra, t.Priority)
+	}
+	extra = append(extra, t.Labels...)
+	if t.Due != "" {
+		extra = append(extra, "due "+t.Due)
+	}
+	if len(t.BlockedBy) > 0 {
+		extra = append(extra, "after "+strings.Join(t.BlockedBy, ", "))
+	}
+	line := fmt.Sprintf("  %s %s  %s", mark, t.ID, t.Title)
+	if len(extra) > 0 {
+		line += "  [" + strings.Join(extra, ", ") + "]"
+	}
+	fmt.Fprintln(w, line)
+	for _, q := range t.Questions {
+		fmt.Fprintf(w, "      Q%d: %s\n", q.N, strings.ReplaceAll(q.Text, "\n", "\n          "))
+	}
+}
+
+// noteState is queued (waiting for Claude), asked (for Jonas) or answered.
+func noteState(t *task) string {
+	switch {
+	case t.Stage == stageDone:
+		return "answered"
+	case t.asked():
+		return "asked"
+	}
+	return "queued"
+}
+
+func queued(notes []*task) int {
+	n := 0
+	for _, t := range notes {
+		if noteState(t) == "queued" {
+			n++
+		}
+	}
+	return n
+}
+
+func printNote(w io.Writer, t *task, indent string) {
+	fmt.Fprintf(w, "%s%s  %s  %s\n", indent, t.ID, shortTime(t.Created), noteState(t))
+	for _, line := range strings.Split(firstOf(t.Text, t.Title), "\n") {
+		fmt.Fprintf(w, "%s  > %s\n", indent, line)
+	}
+	for _, m := range t.Thread {
+		who := "You"
+		if m.From == fromAgent {
+			who = "Claude"
+		}
+		fmt.Fprintf(w, "%s  %s, %s: %s\n", indent, who, shortTime(m.At), strings.ReplaceAll(m.Text, "\n", "\n"+indent+"    "))
+	}
+}
+
+// notes lists the notes waiting for Claude, or with --all every one.
+func (a *app) notes(args []string) error {
+	fs := a.flags("notes")
+	all := fs.Bool("all", false, "answered notes too")
+	asJSON := fs.Bool("json", false, "JSON")
+	if err := noArgs(fs, args); err != nil {
+		return err
+	}
+	b, err := a.config().buildBoard()
+	if err != nil {
+		return err
+	}
+	type entry struct {
+		Project string  `json:"project"`
+		Name    string  `json:"name"`
+		Status  string  `json:"status"`
+		Path    string  `json:"path"`
+		Backlog string  `json:"backlog"`
+		Notes   []*task `json:"notes"`
+	}
+	out := []entry{}
+	total := 0
+	for _, cd := range b.Projects {
+		list := slices.DeleteFunc(slices.Clone(cd.Notes), func(t *task) bool { return !*all && noteState(t) == "answered" })
+		if len(list) > 0 {
+			total += len(list)
+			out = append(out, entry{cd.ID, cd.Name, cd.Status, cd.Facts.Path, cd.Backlog, list})
+		}
+	}
+	if *asJSON {
+		enc := json.NewEncoder(a.stdout)
+		enc.SetEscapeHTML(false)
+		enc.SetIndent("", "  ")
+		return enc.Encode(out)
+	}
+	if total == 0 {
+		fmt.Fprintln(a.stdout, "No notes waiting.")
+		return nil
+	}
+	for _, e := range out {
+		fmt.Fprintf(a.stdout, "%s (%s)  %s\n  cd %s\n", e.Name, e.Project, e.Status, shellQuote(e.Backlog))
+		for _, t := range e.Notes {
+			printNote(a.stdout, t, "  ")
+		}
+		fmt.Fprintln(a.stdout)
+	}
+	fmt.Fprintf(a.stdout, "%s on %s\n", pluralize(total, "note"), pluralize(len(out), "project"))
+	return nil
+}
+
+// note leaves one: `note [ID|PATH] TEXT`.
+func (a *app) note(args []string) error {
+	fs := a.flags("note")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) < 1 || len(pos) > 2 {
+		return errors.New("note: give [ID|PATH] and the text, quoted")
+	}
+	target := ""
+	if len(pos) == 2 {
+		target = pos[0]
+	}
+	p, err := a.findTracked(a.config(), target)
+	if err != nil {
+		return err
+	}
+	out, err := a.changeTask(p, taskChange{Op: "note", Text: pos[len(pos)-1]})
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(a.stdout, "%s: %s\n", p.id, out)
+	return nil
+}
+
+func (a *app) questions(args []string) error {
+	if err := noArgs(a.flags("questions"), args); err != nil {
+		return err
+	}
+	b, err := a.config().buildBoard()
+	if err != nil {
+		return err
+	}
+	n := 0
+	for _, cd := range b.Projects {
+		for _, t := range append(slices.Clone(cd.Notes), cd.Tasks...) {
+			if t.Stage == stageDone || len(t.Questions) == 0 {
+				continue
+			}
+			n += len(t.Questions)
+			fmt.Fprintf(a.stdout, "%s (%s)\n", cd.Name, cd.ID)
+			printTask(a.stdout, t)
+		}
+	}
+	if n == 0 {
+		fmt.Fprintln(a.stdout, "No open questions.")
+	}
+	return nil
+}
+
+func pluralize(n int, one string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %ss", n, one)
 }
 
 func (a *app) scan(args []string) error {
@@ -820,7 +1003,7 @@ func (a *app) scan(args []string) error {
 	}
 	for _, cd := range b.Projects {
 		st := cd.Status
-		if cd.Untriaged {
+		if cd.Untracked {
 			st = "-"
 		}
 		g := ""
@@ -875,45 +1058,26 @@ func snapshot(tmpl []byte, b *board) ([]byte, error) {
 }
 
 func (a *app) validate(args []string) error {
-	fs := a.flags("validate")
-	if err := noArgs(fs, args); err != nil {
+	if err := noArgs(a.flags("validate"), args); err != nil {
 		return err
 	}
 	c := a.config()
-	if _, err := os.Stat(c.registry); err != nil {
-		return fmt.Errorf("no registry at %s", c.registry)
-	}
-	reg, err := loadRegistry(c.registry)
+	errs, warns, untracked, tracked, err := c.validateProjects()
 	if err != nil {
 		return err
 	}
-	ids, _, err := folders(c.root)
-	if err != nil {
-		return err
-	}
-	present := map[string]bool{}
-	for _, id := range ids {
-		present[id] = true
-	}
-	errs, warns := validateRegistry(reg, present)
 	for _, e := range errs {
 		fmt.Fprintln(a.stdout, "error:", e)
 	}
 	for _, w := range warns {
 		fmt.Fprintln(a.stdout, "warning:", w)
 	}
-	var untriaged []string
-	for _, id := range ids {
-		if reg.find(id) == nil {
-			untriaged = append(untriaged, id)
-		}
+	if len(untracked) > 0 {
+		fmt.Fprintf(a.stdout, "no backlog yet (project-board init): %s\n", strings.Join(untracked, ", "))
 	}
-	if len(untriaged) > 0 {
-		fmt.Fprintf(a.stdout, "untriaged: %d folders have no entry: %s\n", len(untriaged), strings.Join(untriaged, ", "))
-	}
-	fmt.Fprintf(a.stdout, "%s: %d projects, %d errors, %d warnings\n", c.registry, len(reg.Projects), len(errs), len(warns))
+	fmt.Fprintf(a.stdout, "%s: %d projects, %d errors, %d warnings\n", c.root, tracked, len(errs), len(warns))
 	if len(errs) > 0 {
-		return fmt.Errorf("%d errors in %s", len(errs), c.registry)
+		return fmt.Errorf("%d errors", len(errs))
 	}
 	return nil
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -21,6 +22,45 @@ type fixture struct {
 	t                            *testing.T
 	root, home, vault, claudeDir string
 	env                          map[string]string
+	calls                        []string // what was asked of the backlog CLI
+}
+
+// fakeBacklog stands in for the backlog CLI, which CI doesn't have: it writes
+// what init and doc create do, and records the rest.
+func (f *fixture) fakeBacklog(dir string, args ...string) (string, error) {
+	rel, _ := filepath.Rel(f.root, dir)
+	f.calls = append(f.calls, rel+": "+strings.Join(args, " "))
+	switch args[0] {
+	case "init":
+		prefix := args[slices.Index(args, "--task-prefix")+1]
+		write(f.t, filepath.Join(dir, "backlog", "config.yml"), fmt.Sprintf("project_name: %q\nstatuses: [\"To Do\", \"In Progress\", \"Done\"]\ntask_prefix: %q\n", args[1], prefix))
+	case "doc":
+		write(f.t, filepath.Join(dir, "backlog", "docs", "Project.md"), "---\nid: doc-1\ntitle: Project\ncreated_date: '2026-11-20T11:00:00Z'\n---\n")
+	}
+	return "ok", nil
+}
+
+// track gives a project a backlog: extra is Project.md's frontmatter, tasks are
+// whole files.
+func (f *fixture) track(id, prefix, extra, body string, tasks ...string) string {
+	f.t.Helper()
+	dir := f.project(id, nil)
+	f.backlogIn(dir, filepath.Base(dir), prefix, extra, body, tasks...)
+	return dir
+}
+
+func (f *fixture) backlogIn(dir, name, prefix, extra, body string, tasks ...string) {
+	f.t.Helper()
+	write(f.t, filepath.Join(dir, "backlog", "config.yml"), fmt.Sprintf("project_name: %q\nstatuses: [\"To Do\", \"In Progress\", \"Done\"]\ntask_prefix: %q\n", name, prefix))
+	write(f.t, filepath.Join(dir, "backlog", "docs", "Project.md"), "---\nid: doc-1\ntitle: Project\ncreated_date: '2026-10-01T10:00:00Z'\n"+extra+"---\n"+body)
+	for i, t := range tasks {
+		write(f.t, filepath.Join(dir, "backlog", "tasks", fmt.Sprintf("%s-%d - x.md", prefix, i+1)), t)
+	}
+}
+
+// taskFile is a task as Backlog.md writes one.
+func taskFile(id, title, status, extra, body string) string {
+	return "---\nid: " + id + "\ntitle: " + title + "\nstatus: " + status + "\nassignee: []\ncreated_date: '2026-10-02T10:00:00Z'\n" + extra + "---\n" + body
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -53,6 +93,7 @@ func (f *fixture) app(cwd string) (*app, *bytes.Buffer, *bytes.Buffer) {
 		cwd:     cwd,
 		now:     func() time.Time { return fixedNow },
 		openURL: func(string) error { return nil },
+		backlog: f.fakeBacklog,
 	}, &out, &errOut
 }
 
@@ -86,11 +127,6 @@ func (f *fixture) project(id string, files map[string]string) string {
 		write(f.t, filepath.Join(dir, name), content)
 	}
 	return dir
-}
-
-func (f *fixture) registry(content string) {
-	f.t.Helper()
-	write(f.t, filepath.Join(f.root, "projects.json"), content)
 }
 
 func (f *fixture) board() *board {
@@ -146,117 +182,175 @@ func realpath(t *testing.T, p string) string {
 	return r
 }
 
-func TestRegistryRoundTripKeepsUnknownKeys(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "projects.json")
-	write(t, path, `{
-  "version": 1,
-  "owner": {"name": "Jonas"},
-  "projects": [
-    {"id": "code/b", "name": "b", "status": "live", "color": "#421691", "links": {"doc": "HANDOFF.md"}},
-    {"id": "code/a", "name": "a", "status": "idea", "priority": 3, "nested": {"x": [1, 2]}, "summary": "<b> & co"}
-  ]
-}`)
-	reg, err := loadRegistry(path)
-	if err != nil {
-		t.Fatal(err)
+func TestFront(t *testing.T) {
+	in := "---\r\nid: X-1\r\ntitle: >-\r\n  A long title: with 'quotes'\r\n  over two lines\r\nempty: []\r\nflow: [a, 'b, c', \"d\"]\r\nlist:\r\n  - one\r\n  - >-\r\n    two\r\n    lines\r\nlinks:\r\n  live: https://x.example/a:b\r\n  'odd key': 'it''s'\r\nhistory:\r\n  - at: '2026-01-01'\r\n    status: Done\r\n---\r\nbody\r\n---\r\nmore\r\n"
+	f, ok := parseFront([]byte(in))
+	if !ok {
+		t.Fatal("no frontmatter found")
 	}
-	reg.find("code/a").Next = "write tests"
-	if err := reg.save(path); err != nil {
-		t.Fatal(err)
+	if got := f.str("title"); got != "A long title: with 'quotes' over two lines" {
+		t.Errorf("folded title = %q", got)
 	}
-	got := read(t, path)
-	for _, want := range []string{`"owner": {`, `"priority": 3`, `"color": "#421691"`, `"x": [`, `"doc": "HANDOFF.md"`, `"next": "write tests"`, `"summary": "<b> & co"`} {
-		if !strings.Contains(got, want) {
-			t.Errorf("saved registry lacks %s:\n%s", want, got)
-		}
+	if got := f.list("flow"); !slices.Equal(got, []string{"a", "b, c", "d"}) {
+		t.Errorf("flow = %q", got)
 	}
-	if !strings.HasSuffix(got, "}\n") || !strings.Contains(got, "\n  \"projects\": [\n    {\n      \"id\": \"code/a\"") {
-		t.Errorf("not 2-space indented, sorted by id, with a trailing newline:\n%s", got)
+	if got := f.list("list"); !slices.Equal(got, []string{"one", "two lines"}) {
+		t.Errorf("list = %q", got)
 	}
-	if strings.Index(got, `"code/a"`) > strings.Index(got, `"code/b"`) {
-		t.Error("projects not sorted by id")
+	if got := f.list("empty"); len(got) != 0 {
+		t.Errorf("empty = %q", got)
 	}
-	// A second round trip changes nothing.
-	reg, err = loadRegistry(path)
-	if err != nil {
-		t.Fatal(err)
+	if got := f.dict("links"); len(got) != 2 || got["live"] != "https://x.example/a:b" || got["odd key"] != "it's" {
+		t.Errorf("links = %q", got)
 	}
-	if err := reg.save(path); err != nil {
-		t.Fatal(err)
+	if f.body != "body\n---\nmore\n" {
+		t.Errorf("body = %q", f.body)
 	}
-	if again := read(t, path); again != got {
-		t.Errorf("second round trip changed the file:\n%s\nvs\n%s", got, again)
+	if string(f.bytes()) != strings.ReplaceAll(in, "\r\n", "\n") {
+		t.Errorf("unchanged frontmatter came back different:\n%s", f.bytes())
 	}
-	if leftovers, _ := filepath.Glob(filepath.Join(filepath.Dir(path), ".*tmp*")); len(leftovers) > 0 {
-		t.Errorf("temp files left behind: %v", leftovers)
+
+	f.setStr("title", "it's: #new")
+	f.setStr("id", "")
+	f.setList("list", []string{"-x", "plain words"})
+	f.setDict("links", map[string]string{"b": "2", "a": "https://a"})
+	f.setFlag("pinned", true)
+	g, _ := parseFront(f.bytes())
+	if g.str("title") != "it's: #new" || g.key("id") != nil || !slices.Equal(g.list("list"), []string{"-x", "plain words"}) || g.dict("links")["a"] != "https://a" || !g.flag("pinned") || g.body != f.body {
+		t.Errorf("after set:\n%s", f.bytes())
+	}
+	if _, ok := parseFront([]byte("# no frontmatter\nid: x\n")); ok {
+		t.Error("found frontmatter where there is none")
 	}
 }
 
-func TestMissingRegistryIsEmpty(t *testing.T) {
-	reg, err := loadRegistry(filepath.Join(t.TempDir(), "nope.json"))
-	if err != nil || len(reg.Projects) != 0 {
-		t.Fatalf("got %v, %v", reg, err)
+const noteBody = `
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Close this?
+And say why.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: @owner
+created: 2026-10-05T10:00:00Z
+
+---
+
+Any news?
+
+---
+
+author: @claude
+created: 2026-10-06T10:00:00Z
+
+---
+
+Soon.
+
+---
+<!-- COMMENTS:END -->
+
+## Questions & answers
+
+<!-- SECTION:QUESTIONS:BEGIN -->
+### Q1
+
+Asked 2026-10-03T10:00:00Z
+
+> Which one?
+> The red or the blue?
+
+Answered 2026-10-04T10:00:00Z by @owner
+
+> Red
+
+### Q2
+
+Asked 2026-10-07T10:00:00Z by @claude
+
+> Sure?
+<!-- SECTION:QUESTIONS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Closed it.
+<!-- SECTION:FINAL_SUMMARY:END -->
+`
+
+func TestParseTask(t *testing.T) {
+	st := []string{"To Do", "In Progress", "Done"}
+	n := parseTask([]byte(taskFile("tool-3", "Close this?", "To Do", "labels:\n  - note\ndependencies: []\nworkflow_history:\n  - at: '2026-10-02T10:00:00Z'\n    status: To Do\n  - at: '2026-10-05T12:00:00Z'\n    from: To Do\n    status: Done\n  - at: '2026-10-06T00:00:00Z'\n    from: Done\n    status: To Do\n", noteBody)), st)
+	if n.ID != "TOOL-3" || n.Stage != stageTodo || n.Text != "Close this?\nAnd say why." {
+		t.Errorf("task = %+v", n)
+	}
+	if len(n.Questions) != 1 || n.Questions[0].N != 2 || n.Questions[0].Text != "Sure?" || noteState(n) != "asked" {
+		t.Errorf("questions = %+v", n.Questions)
+	}
+	var got []string
+	for _, m := range n.Thread {
+		got = append(got, m.From+": "+m.Text)
+	}
+	want := []string{"agent: Which one?\nThe red or the blue?", "owner: Red", "owner: Any news?", "agent: Closed it.", "agent: Soon.", "agent: Sure?"}
+	if !slices.Equal(got, want) {
+		t.Errorf("thread = %q\nwant %q", got, want)
+	}
+	if parseTask([]byte("# not a task\n"), st) != nil {
+		t.Error("a file without frontmatter parsed as a task")
+	}
+	long := parseTask([]byte(taskFile("T-1", "x", "Doing it", "", "<!-- SECTION:DESCRIPTION:BEGIN -->\n"+strings.Repeat("æ", 700)+"\n<!-- SECTION:DESCRIPTION:END -->\n")), st)
+	if long.Stage != stageDoing || len([]rune(long.Text)) != maxExcerpt+1 {
+		t.Errorf("long task: stage %s, %d characters", long.Stage, len([]rune(long.Text)))
 	}
 }
 
-func TestApplyPatch(t *testing.T) {
-	p := &project{ID: "code/x", Name: "x", Status: "idea", Summary: "old", Tags: []string{"a"}}
-	err := applyPatch(p, map[string]json.RawMessage{
-		"status":     json.RawMessage(`"active"`),
-		"next":       json.RawMessage(`"  ship it  "`),
-		"summary":    json.RawMessage(`null`),
-		"open_loops": json.RawMessage(`["one", "", "one", "two"]`),
-		"pinned":     json.RawMessage(`true`),
-		"links":      json.RawMessage(`{"live": "https://x.example", "repo": ""}`),
-		"facts":      json.RawMessage(`{"ignored": true}`),
-		"id":         json.RawMessage(`"code/x"`),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p.Status != "active" || p.Next != "ship it" || p.Summary != "" || !p.Pinned {
-		t.Errorf("fields not set: %+v", p)
-	}
-	if !slices.Equal(p.OpenLoops, []string{"one", "two"}) {
-		t.Errorf("open_loops = %q", p.OpenLoops)
-	}
-	if len(p.Links) != 1 || p.Links["live"] != "https://x.example" {
-		t.Errorf("links = %v", p.Links)
-	}
-	for name, patch := range map[string]string{
-		"bad status":  `{"status": "someday"}`,
-		"empty name":  `{"name": ""}`,
-		"wrong type":  `{"tags": "web"}`,
-		"unknown key": `{"colour": "red"}`,
-		"other id":    `{"id": "code/y"}`,
-	} {
-		var m map[string]json.RawMessage
-		if err := json.Unmarshal([]byte(patch), &m); err != nil {
-			t.Fatal(err)
-		}
-		if err := applyPatch(&project{ID: "code/x", Name: "x", Status: "idea"}, m); err == nil {
-			t.Errorf("%s: %s accepted", name, patch)
-		}
-	}
-}
-
-func TestResolve(t *testing.T) {
+func TestNextTask(t *testing.T) {
 	f := newFixture(t)
-	edh := f.project("code/edh.land", map[string]string{"src/app/main.go": "package main"})
+	f.track("code/x", "x", "status: waiting\n", "",
+		taskFile("X-1", "low", "To Do", "priority: low\nordinal: 1000\n", ""),
+		taskFile("X-2", "blocked", "To Do", "priority: high\ndependencies:\n  - X-1\n", ""),
+		taskFile("X-3", "plain", "To Do", "ordinal: 3000\ndependencies:\n  - X-9\n", ""), // X-9 is gone, so it blocks nothing
+		taskFile("X-4", "due", "To Do", "ordinal: 4000\ndue_date: '2026-11-22'\n", ""),
+		taskFile("X-5", "Parcel from Sam", "To Do", "priority: high\nlabels:\n  - waiting\n", ""),
+		taskFile("X-6", "later", "To Do", "priority: high\nlabels: [deferred]\n", ""),
+		taskFile("X-7", "a note", "To Do", "priority: high\nlabels: [note]\n", ""),
+		taskFile("X-8", "finished", "Done", "", ""),
+	)
+	cd := f.board().card(t, "code/x")
+	var order []string
+	for _, x := range cd.Tasks {
+		order = append(order, x.ID)
+	}
+	if want := []string{"X-2", "X-5", "X-6", "X-4", "X-3", "X-1"}; !slices.Equal(order, want) {
+		t.Errorf("order = %q, want %q", order, want)
+	}
+	if cd.Next == nil || cd.Next.ID != "X-4" {
+		t.Errorf("next = %+v", cd.Next)
+	}
+	if !slices.Equal(cd.WaitingOn, []string{"Parcel from Sam"}) || cd.Counts != (counts{Todo: 6, Done: 1, Due: 1}) || len(cd.Notes) != 1 {
+		t.Errorf("waiting %q, counts %+v, %d notes", cd.WaitingOn, cd.Counts, len(cd.Notes))
+	}
+	write(t, filepath.Join(f.root, "code/x/backlog/tasks/x-1 - x.md"), taskFile("X-1", "low", "In Progress", "priority: low\n", ""))
+	if cd := f.board().card(t, "code/x"); cd.Next.ID != "X-1" {
+		t.Errorf("a task in progress comes first, got %s", cd.Next.ID)
+	}
+}
+
+func TestFind(t *testing.T) {
+	f := newFixture(t)
+	edh := f.track("code/edh.land", "edh", "status: live\n", "")
+	f.backlogIn(edh, "EDH Land", "edh", "status: live\n", "")
+	mkdir(t, filepath.Join(edh, "src", "app"))
 	f.project("code/blocks", nil)
 	f.project("3d/blocks", nil)
 	f.project("home/music", nil)
 	f.project(".hidden/x", nil)
 	f.project("llm-sessions/x", nil)
-	f.registry(`{"version": 1, "projects": [
-		{"id": "code/edh.land", "name": "EDH Land", "status": "live"},
-		{"id": "cut/gone", "name": "gone", "status": "dropped"}
-	]}`)
 	c := f.config()
-	reg, err := loadRegistry(c.registry)
-	if err != nil {
-		t.Fatal(err)
-	}
 	cases := []struct {
 		cwd, arg, want string
 	}{
@@ -265,8 +359,6 @@ func TestResolve(t *testing.T) {
 		{f.root, "EDH Land", "code/edh.land"},
 		{f.root, "edh land", "code/edh.land"}, // no exact match: case-insensitive name
 		{f.root, "music", "home/music"},
-		{f.root, "cut/gone", "cut/gone"}, // registry entry, folder missing
-		{f.root, "gone", "cut/gone"},
 		{edh, "", "code/edh.land"},
 		{edh, ".", "code/edh.land"},
 		{filepath.Join(edh, "src", "app"), "", "code/edh.land"},
@@ -277,9 +369,9 @@ func TestResolve(t *testing.T) {
 	}
 	for _, tc := range cases {
 		a, _, _ := f.app(tc.cwd)
-		got, err := a.resolve(c, reg, tc.arg)
-		if err != nil || got != tc.want {
-			t.Errorf("resolve(%q) in %s = %q, %v; want %q", tc.arg, tc.cwd, got, err, tc.want)
+		got, err := a.find(c, tc.arg)
+		if err != nil || got.id != tc.want {
+			t.Errorf("find(%q) in %s = %q, %v; want %q", tc.arg, tc.cwd, got.id, err, tc.want)
 		}
 	}
 	bad := []struct{ cwd, arg string }{
@@ -290,33 +382,34 @@ func TestResolve(t *testing.T) {
 		{t.TempDir(), ""},                           // outside the root
 		{filepath.Join(f.root, ".hidden", "x"), ""}, // dot folders aren't projects
 		{f.root, "llm-sessions/x"},
+		{f.root, "../../etc"},
 	}
 	for _, tc := range bad {
 		a, _, _ := f.app(tc.cwd)
-		if got, err := a.resolve(c, reg, tc.arg); err == nil {
-			t.Errorf("resolve(%q) in %s = %q, want an error", tc.arg, tc.cwd, got)
+		if got, err := a.find(c, tc.arg); err == nil {
+			t.Errorf("find(%q) in %s = %q, want an error", tc.arg, tc.cwd, got.id)
 		}
 	}
 }
 
 func TestWarnings(t *testing.T) {
 	days := func(n int) *int { return &n }
+	next := &task{Title: "x"}
 	cases := []struct {
 		name string
 		card card
 		want []string
 	}{
-		{"untriaged", card{Untriaged: true, Facts: facts{Exists: true}}, []string{"untriaged"}},
-		{"missing", card{Status: "live", Facts: facts{}}, []string{"missing"}},
-		{"dirty and ahead", card{Status: "live", Facts: facts{Exists: true, Git: &gitFacts{Dirty: 2, Ahead: 1, Upstream: true, LastCommit: &commit{}}}}, []string{"uncommitted", "unpushed"}},
-		{"commits, no upstream", card{Status: "live", Facts: facts{Exists: true, Git: &gitFacts{LastCommit: &commit{}}}}, []string{"unpushed"}},
-		{"no commits, no upstream", card{Status: "live", Facts: facts{Exists: true, Git: &gitFacts{}}}, []string{}},
-		{"stale", card{Status: "active", Next: "x", Facts: facts{Exists: true, DaysIdle: days(22)}}, []string{"stale"}},
-		{"three weeks is not stale", card{Status: "active", Next: "x", Facts: facts{Exists: true, DaysIdle: days(21)}}, []string{}},
-		{"paused is never stale", card{Status: "paused", Next: "x", Facts: facts{Exists: true, DaysIdle: days(200)}}, []string{}},
-		{"no next", card{Status: "waiting", Facts: facts{Exists: true}}, []string{"no-next"}},
-		{"vault next counts", card{Status: "paused", Facts: facts{Exists: true, Vault: &vaultFacts{NextAction: "do it"}}}, []string{}},
-		{"done needs no next", card{Status: "done", Facts: facts{Exists: true}}, []string{}},
+		{"untracked", card{Untracked: true}, []string{"untracked"}},
+		{"dirty and ahead", card{Status: "live", Facts: facts{Git: &gitFacts{Dirty: 2, Ahead: 1, Upstream: true, LastCommit: &commit{}}}}, []string{"uncommitted", "unpushed"}},
+		{"commits, no upstream", card{Status: "live", Facts: facts{Git: &gitFacts{LastCommit: &commit{}}}}, []string{"unpushed"}},
+		{"no commits, no upstream", card{Status: "live", Facts: facts{Git: &gitFacts{}}}, []string{}},
+		{"stale", card{Status: "active", Next: next, Facts: facts{DaysIdle: days(22)}}, []string{"stale"}},
+		{"three weeks is not stale", card{Status: "active", Next: next, Facts: facts{DaysIdle: days(21)}}, []string{}},
+		{"paused is never stale", card{Status: "paused", Next: next, Facts: facts{DaysIdle: days(200)}}, []string{}},
+		{"no next", card{Status: "waiting"}, []string{"no-next"}},
+		{"vault next counts", card{Status: "paused", Facts: facts{Vault: &vaultFacts{NextAction: "do it"}}}, []string{}},
+		{"done needs no next", card{Status: "done"}, []string{}},
 	}
 	for _, tc := range cases {
 		if got := warnings(&tc.card); !slices.Equal(got, tc.want) {
@@ -453,11 +546,8 @@ func TestVaultLinking(t *testing.T) {
 	write(t, filepath.Join(f.vault, "Archive", "Old", "Blink.md"), "---\nfolder: \""+filepath.Join(f.root, "electronics", "blinkeball")+"/\"\n---\n- [ ] Cut one open\n")
 	write(t, filepath.Join(f.vault, "Projects", "Unlinked.md"), "---\nfolder: ~/elsewhere\n---\n- [ ] nope\n")
 	write(t, filepath.Join(f.vault, "Someday", "House.md"), "# House\n\n- [ ] Top task\n\n## Kitchen\n\n- [ ] Paint\n### Details\n- [ ] Buy brushes\n\n## Garden\n\n- [ ] Mow\n")
-	f.registry(`{"version": 1, "projects": [
-		{"id": "home/house", "name": "house", "status": "paused", "links": {"vault": "Someday/House.md#Kitchen"}},
-		{"id": "home/other", "name": "other", "status": "paused", "links": {"vault": "Someday/House"}},
-		{"id": "electronics/kindle", "name": "Kindle", "status": "active", "next": "x"}
-	]}`)
+	f.track("home/house", "house", "status: paused\nlinks:\n  vault: 'Someday/House.md#Kitchen'\n", "")
+	f.track("home/other", "other", "status: paused\nlinks:\n  vault: Someday/House\n", "")
 	b := f.board()
 
 	v := b.card(t, "electronics/kindle").Facts.Vault
@@ -491,20 +581,10 @@ func TestVaultLinking(t *testing.T) {
 	}
 }
 
-func TestFrontmatter(t *testing.T) {
-	fm := frontmatter([]byte("---\r\nfolder: '~/x y'\r\nsessions:\r\n  - a: b\r\ntitle: \"T\"\r\n---\r\nbody\r\n"))
-	if fm["folder"] != "~/x y" || fm["title"] != "T" || len(fm) != 3 {
-		t.Errorf("frontmatter = %v", fm)
-	}
-	if len(frontmatter([]byte("# no frontmatter\nfolder: x\n"))) != 0 {
-		t.Error("parsed frontmatter where there is none")
-	}
-}
-
 func TestClaudeFacts(t *testing.T) {
 	f := newFixture(t)
-	dir := f.project("3d/gåre sign", nil)
-	if got, want := claudeSlug("/Users/jonas/Desktop/projects/3d/gåre-mailbox-sign"), "-Users-jonas-Desktop-projects-3d-g-re-mailbox-sign"; got != want {
+	dir := f.project("3d/blåbær sign", nil)
+	if got, want := claudeSlug("/Users/jonas/Desktop/projects/3d/blåbær-mailbox-sign"), "-Users-jonas-Desktop-projects-3d-bl-b-r-mailbox-sign"; got != want {
 		t.Errorf("claudeSlug = %s, want %s", got, want)
 	}
 	cdir := filepath.Join(f.claudeDir, "projects", claudeSlug(dir))
@@ -520,7 +600,7 @@ func TestClaudeFacts(t *testing.T) {
 	if err := os.Chtimes(filepath.Join(cdir, "a.jsonl"), newest.Add(-time.Hour), newest.Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	cd := f.board().card(t, "3d/gåre sign")
+	cd := f.board().card(t, "3d/blåbær sign")
 	cl := cd.Facts.Claude
 	if cl == nil || cl.Sessions != 2 || !cl.Memory || cl.Last != newest.Format(time.RFC3339) {
 		t.Errorf("claude = %+v", cl)
@@ -536,6 +616,7 @@ func TestWalkSkipsBuildOutput(t *testing.T) {
 		"tray.svg":                 "<svg/>",
 		"node_modules/x/index.js":  "",
 		"dist/out.js":              "",
+		"backlog/tasks/t-1 - x.md": "",
 		".DS_Store":                "",
 		"parts/sub/deep/notes.txt": "",
 	})
@@ -547,7 +628,7 @@ func TestWalkSkipsBuildOutput(t *testing.T) {
 	})
 	os.Chtimes(filepath.Join(dir, "parts/sub/deep/notes.txt"), deep, deep)
 	recent := time.Now()
-	for _, skipped := range []string{"node_modules/x/index.js", "dist/out.js", ".DS_Store"} {
+	for _, skipped := range []string{"node_modules/x/index.js", "dist/out.js", ".DS_Store", "backlog/tasks/t-1 - x.md"} {
 		os.Chtimes(filepath.Join(dir, skipped), recent, recent)
 	}
 	if got := newestFile(dir, walkCap); !got.Equal(deep) {
@@ -634,7 +715,7 @@ func TestGitFacts(t *testing.T) {
 	if g.LastCommit == nil || g.LastCommit.Subject != "first commit" || len(g.Recent) != 1 {
 		t.Errorf("commits = %+v %+v", g.LastCommit, g.Recent)
 	}
-	if w := b.card(t, "code/repo").Warnings; !slices.Equal(w, []string{"untriaged", "uncommitted", "unpushed"}) {
+	if w := b.card(t, "code/repo").Warnings; !slices.Equal(w, []string{"untracked", "uncommitted", "unpushed"}) {
 		t.Errorf("warnings = %q", w)
 	}
 	if g := b.card(t, "code/repo-sub").Facts.Git; g != nil {
@@ -686,40 +767,59 @@ func TestCategoryRepo(t *testing.T) {
 	}
 }
 
+// One backlog at the top of a category that is a repo, for some of its folders.
+func TestSharedBacklog(t *testing.T) {
+	f := newFixture(t)
+	engine := f.project("mtg/engine", nil)
+	f.project("mtg/table", nil)
+	f.track("mtg/cards", "cards", "status: idea\n", "")
+	f.backlogIn(filepath.Join(f.root, "mtg"), "mtg", "mtg", "status: active\nfolders: [engine, table]\n", "Runs.\n", taskFile("MTG-1", "Go", "To Do", "", ""))
+	b := f.board()
+	var ids []string
+	for _, c := range b.Projects {
+		ids = append(ids, c.ID)
+	}
+	if !slices.Equal(ids, []string{"mtg/cards", "mtg/engine"}) {
+		t.Fatalf("cards = %q", ids)
+	}
+	cd := b.card(t, "mtg/engine")
+	if cd.Name != "mtg" || cd.Stands != "Runs." || cd.Next == nil || cd.Next.ID != "MTG-1" || cd.Facts.Path != engine || cd.Backlog != filepath.Join(f.root, "mtg") {
+		t.Errorf("engine = %+v", cd)
+	}
+	a, _, _ := f.app(filepath.Join(f.root, "mtg", "table"))
+	if p, err := a.find(f.config(), ""); err != nil || p.id != "mtg/engine" {
+		t.Errorf("a covered folder is %q, %v", p.id, err)
+	}
+}
+
 func TestBoardPayload(t *testing.T) {
 	f := newFixture(t)
-	f.project("code/a", nil)
+	f.track("code/a", "a", "status: active\nhidden: true\n", "")
 	f.project("mtg/b", nil)
 	write(t, filepath.Join(f.root, "board.html"), "not a project")
 	mkdir(t, filepath.Join(f.root, "llm-sessions"))
 	mkdir(t, filepath.Join(f.root, ".git"))
-	f.registry(`{"version": 1, "projects": [
-		{"id": "code/a", "name": "A", "status": "active", "hidden": true, "x-extra": 1},
-		{"id": "home/gone", "name": "Gone", "status": "live"}
-	]}`)
 	b := f.board()
-	if !slices.Equal(b.Categories, []string{"code", "home", "mtg"}) {
+	if !slices.Equal(b.Categories, []string{"code", "mtg"}) {
 		t.Errorf("categories = %q", b.Categories)
 	}
-	if len(b.Projects) != 3 || len(b.Statuses) != 7 || b.Statuses[0].ID != "active" {
+	if len(b.Projects) != 2 || len(b.Statuses) != 7 || b.Statuses[0].ID != "active" {
 		t.Fatalf("board = %+v", b)
 	}
+	// The project's age is its files' and its tasks', so this one, last changed 1 Oct, is stale.
 	a := b.card(t, "code/a")
-	if !a.Hidden || a.Untriaged || !slices.Equal(a.Warnings, []string{"no-next"}) {
+	if !a.Hidden || a.Untracked || !slices.Equal(a.Warnings, []string{"stale", "no-next"}) {
 		t.Errorf("code/a = %+v", a)
 	}
-	if m := b.card(t, "mtg/b"); !m.Untriaged || m.Status != "" || m.Name != "b" || !slices.Equal(m.Warnings, []string{"untriaged"}) {
-		t.Errorf("untriaged card = %+v", m)
-	}
-	if g := b.card(t, "home/gone"); g.Facts.Exists || !slices.Equal(g.Warnings, []string{"missing"}) {
-		t.Errorf("missing card = %+v", g)
+	if m := b.card(t, "mtg/b"); !m.Untracked || m.Status != "" || m.Name != "b" || !slices.Equal(m.Warnings, []string{"untracked"}) {
+		t.Errorf("untracked card = %+v", m)
 	}
 	// Every list and map is present, so the UI never meets null.
 	raw, err := json.Marshal(b.card(t, "mtg/b"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"open_loops":[]`, `"tags":[]`, `"links":{}`, `"related":[]`, `"docs":[]`, `"warnings":["untriaged"]`, `"status":""`, `"untriaged":true`} {
+	for _, want := range []string{`"tasks":[]`, `"notes":[]`, `"waiting_on":[]`, `"tags":[]`, `"links":{}`, `"related":[]`, `"docs":[]`, `"warnings":["untracked"]`, `"status":""`, `"untracked":true`, `"next":null`} {
 		if !strings.Contains(string(raw), want) {
 			t.Errorf("card JSON lacks %s: %s", want, raw)
 		}
@@ -728,135 +828,155 @@ func TestBoardPayload(t *testing.T) {
 
 func TestSetCommand(t *testing.T) {
 	f := newFixture(t)
-	dir := f.project("code/tool", map[string]string{"src/main.go": ""})
-	f.registry(`{"version": 1, "projects": [{"id": "code/tool", "name": "tool", "status": "idea", "open_loops": ["alpha", "beta", "gamma"], "tags": ["cli"], "keep": "me"}]}`)
-	f.mustRun(filepath.Join(dir, "src"), "set", "--status", "active", "--next", "write the parser", "--drop-loop", "2", "--drop-loop", "gam", "--add-loop", "delta", "--tag", "go", "--tag", "-cli", "--pin")
-	reg, err := loadRegistry(filepath.Join(f.root, "projects.json"))
-	if err != nil {
-		t.Fatal(err)
+	dir := f.track("code/tool", "tool", "status: idea\ntags: [cli]\nkeep: me\nlinks:\n  live: https://x.example\n", "Old text.\n")
+	mkdir(t, filepath.Join(dir, "src"))
+	f.mustRun(filepath.Join(dir, "src"), "set", "--status", "active", "--stands", "Parser: half done.\n\n- [ ] not a task", "--tag", "go", "--tag", "-cli", "--link", "doc=HANDOFF.md", "--link", "live=", "--pin", "--name", "The tool")
+	doc := read(t, filepath.Join(dir, "backlog", "docs", "Project.md"))
+	want := "---\nid: doc-1\ntitle: Project\ncreated_date: '2026-10-01T10:00:00Z'\nstatus: active\ntags:\n  - go\nkeep: me\nlinks:\n  doc: HANDOFF.md\npinned: true\nupdated_date: '" + fixedNow.UTC().Format("2006-01-02T15:04:05Z") + "'\n---\nParser: half done.\n\n- [ ] not a task\n"
+	if doc != want {
+		t.Errorf("Project.md =\n%s\nwant\n%s", doc, want)
 	}
-	p := reg.find("code/tool")
-	if p.Status != "active" || p.Next != "write the parser" || !p.Pinned || p.Updated != "2026-11-20" {
-		t.Errorf("after set: %+v", p)
-	}
-	if !slices.Equal(p.OpenLoops, []string{"alpha", "delta"}) || !slices.Equal(p.Tags, []string{"go"}) {
-		t.Errorf("loops %q, tags %q", p.OpenLoops, p.Tags)
-	}
-	if string(p.extra["keep"]) != `"me"` {
-		t.Errorf("unknown key lost: %v", p.extra)
+	if !slices.Equal(f.calls, []string{"code/tool: config set projectName The tool"}) {
+		t.Errorf("backlog calls = %q", f.calls)
 	}
 
-	// The id first, flags after, from outside any project.
-	f.mustRun(f.root, "set", "code/tool", "--next", "")
-	if p := mustLoad(t, f).find("code/tool"); p.Next != "" {
-		t.Errorf("--next \"\" didn't clear: %q", p.Next)
-	}
-	// A folder without an entry gets one.
 	f.project("home/new", nil)
-	out := f.mustRun(f.root, "set", "home/new", "--summary", "A new thing")
-	if p := mustLoad(t, f).find("home/new"); p == nil || p.Status != "paused" || p.Name != "new" || p.Summary != "A new thing" {
-		t.Errorf("new entry = %+v (%s)", p, out)
-	}
 	for _, args := range [][]string{
 		{"set", "code/tool", "--status", "someday"},
+		{"set", "code/tool", "--name", ""},
 		{"set", "code/tool"},
 		{"set", "code/tool", "--pin", "--unpin"},
-		{"set", "code/tool", "--drop-loop", "9"},
+		{"set", "code/tool", "--next", "write it"}, // a task now
+		{"set", "home/new", "--status", "idea"},    // no backlog yet
 		{"set", "nowhere/x", "--status", "idea"},
 	} {
 		if _, _, code := f.run(f.root, args...); code == 0 {
 			t.Errorf("%v succeeded", args)
 		}
 	}
-}
-
-func mustLoad(t *testing.T, f *fixture) *registry {
-	t.Helper()
-	reg, err := loadRegistry(filepath.Join(f.root, "projects.json"))
-	if err != nil {
-		t.Fatal(err)
+	if got := read(t, filepath.Join(dir, "backlog", "docs", "Project.md")); got != want {
+		t.Errorf("a refused set changed Project.md:\n%s", got)
 	}
-	return reg
 }
 
-func TestRegistryOverride(t *testing.T) {
+func TestInit(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	t.Setenv("GIT_DIR", "/nonexistent")
 	f := newFixture(t)
-	f.project("code/x", nil)
-	alt := filepath.Join(t.TempDir(), "alt.json")
-	f.env["PROJECT_BOARD_REGISTRY"] = alt
-	f.mustRun(f.root, "set", "code/x", "--status", "idea")
-	if _, err := os.Stat(filepath.Join(f.root, "projects.json")); err == nil {
-		t.Error("wrote <root>/projects.json despite PROJECT_BOARD_REGISTRY")
+	f.track("code/screw-loose", "screw", "status: idea\n", "")
+	f.project("code/screw-sorting-game", nil)
+	repo := f.project("code/site", map[string]string{"a.txt": "a"})
+	git(t, repo, "init", "-q")
+
+	f.mustRun(f.root, "init", "code/screw-sorting-game", "--status", "live", "--summary", "A game")
+	cd := f.board().card(t, "code/screw-sorting-game")
+	if cd.Status != "live" || cd.Summary != "A game" || cd.Prefix != "SSG" { // SCREW is taken
+		t.Errorf("after init: %+v", cd)
 	}
-	if p := func() *project { r, _ := loadRegistry(alt); return r.find("code/x") }(); p == nil {
-		t.Error("entry not in the override registry")
+	if !strings.Contains(f.calls[0], "--no-git") {
+		t.Errorf("a folder without git: %q", f.calls[0])
 	}
-	other := filepath.Join(t.TempDir(), "flag.json")
-	f.mustRun(f.root, "--registry", other, "set", "code/x", "--status", "live")
-	f.mustRun(f.root, "set", "code/x", "--status", "done", "--registry="+other)
-	if r, _ := loadRegistry(other); r.find("code/x") == nil || r.find("code/x").Status != "done" {
-		t.Error("--registry not honoured")
+	f.calls = nil
+	f.mustRun(repo, "init", "--local", "--prefix", "web")
+	if cd := f.board().card(t, "code/site"); cd.Status != "paused" || cd.Prefix != "WEB" || cd.Facts.Git.Dirty != 1 {
+		t.Errorf("after init --local: %+v, git %+v", cd, cd.Facts.Git)
+	}
+	f.project("code/other", nil)
+	for _, args := range [][]string{
+		{"init", "code/site"},                      // tracked already
+		{"init", "code/other", "--prefix", "web"},  // taken
+		{"init", "code/other", "--prefix", "a1"},   // letters only
+		{"init", "code/other", "--local"},          // not a repo
+		{"init", "code/other", "--status", "nope"}, // checked before anything is made
+	} {
+		if _, _, code := f.run(f.root, args...); code == 0 {
+			t.Errorf("%v succeeded", args)
+		}
+	}
+	if exists(filepath.Join(f.root, "code/other/backlog")) {
+		t.Error("a refused init left a backlog")
 	}
 }
 
 func TestValidate(t *testing.T) {
 	f := newFixture(t)
-	f.project("code/a", nil)
-	f.registry(`{"version": 1, "projects": [
-		{"id": "code/a", "name": "a", "status": "active", "summary": "` + strings.Repeat("x", 121) + `"},
-		{"id": "code/a", "name": "dup", "status": "live"},
-		{"id": "code/b", "name": "b", "status": "someday"},
-		{"id": "code/c", "status": "idea", "related": ["code/zzz"]}
-	]}`)
+	f.track("code/a", "same", "status: active\nsummary: '"+strings.Repeat("x", 121)+"'\n", "")
+	f.track("code/b", "same", "status: someday\nrelated: [code/zzz, code/a]\n", "", "not a task\n")
+	f.project("code/c", nil)
 	out, _, code := f.run(f.root, "validate")
 	if code == 0 {
-		t.Error("validate passed a broken registry")
+		t.Error("validate passed broken backlogs")
 	}
-	for _, want := range []string{"code/a: duplicate id", `unknown status "someday"`, "code/c: no name", "summary is 121 characters", "code/b: no folder", `related "code/zzz"`} {
+	for _, want := range []string{"code/a: summary is 121", `code/b: unknown status "someday"`, `related "code/zzz"`, "task prefix SAME is also code/a's", "code/b: can't read", "no backlog yet (project-board init): code/c", "2 projects, 3 errors, 2 warnings"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("validate output lacks %q:\n%s", want, out)
 		}
 	}
-	f.registry(`{"version": 1, "projects": [{"id": "code/a", "name": "a", "status": "active"}]}`)
-	if out, _, code := f.run(f.root, "validate"); code != 0 {
-		t.Errorf("valid registry failed:\n%s", out)
-	}
-	f.registry(`{"version": 1, "projects": [`)
-	if _, _, code := f.run(f.root, "validate"); code == 0 {
-		t.Error("unparseable registry passed")
+	g := newFixture(t)
+	g.track("code/a", "a", "status: active\n", "")
+	if out, _, code := g.run(g.root, "validate"); code != 0 {
+		t.Errorf("a valid backlog failed:\n%s", out)
 	}
 }
 
 func TestListAndShow(t *testing.T) {
 	f := newFixture(t)
-	f.project("code/live-one", nil)
-	f.project("code/old", nil)
-	f.project("home/fresh", nil)
-	f.registry(`{"version": 1, "projects": [
-		{"id": "code/live-one", "name": "live one", "status": "live", "summary": "Runs"},
-		{"id": "code/old", "name": "old", "status": "done"},
-		{"id": "home/fresh", "name": "fresh", "status": "paused", "next": "Buy screws", "open_loops": ["ask Sam"]}
-	]}`)
+	f.track("code/live-one", "live", "status: live\nsummary: Runs\n", "")
+	f.track("code/old", "old", "status: done\n", "")
+	f.track("home/fresh", "fresh", "status: paused\n", "Half built.\n",
+		taskFile("FRESH-1", "Buy screws", "To Do", "due_date: '2026-11-21'\n", ""),
+		taskFile("FRESH-2", "Paint", "To Do", "priority: low\n", "<!-- SECTION:QUESTIONS:BEGIN -->\n### Q1\n\nAsked 2026-10-03T10:00:00Z\n\n> Which colour?\n<!-- SECTION:QUESTIONS:END -->\n"),
+		taskFile("FRESH-3", "Close this?", "To Do", "labels: [note]\n", ""))
 	out := f.mustRun(f.root, "list")
-	if !strings.Contains(out, "Paused (1)") || !strings.Contains(out, "next: Buy screws") || strings.Contains(out, "code/old") {
-		t.Errorf("list:\n%s", out)
+	for _, want := range []string{"Paused (1)", "next: Buy screws", "1 note for Claude, 1 question for you, 1 due"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("list lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "code/old") {
+		t.Errorf("list shows a done project:\n%s", out)
 	}
 	if out := f.mustRun(f.root, "list", "--all"); !strings.Contains(out, "Done (1)") {
 		t.Errorf("list --all:\n%s", out)
 	}
 	out = f.mustRun(filepath.Join(f.root, "home", "fresh"), "show")
-	for _, want := range []string{"fresh (home/fresh)  paused", "next:", "1. ask Sam", "claude --continue"} {
+	for _, want := range []string{"fresh (home/fresh)  paused", "Half built.", "FRESH-1  Buy screws  [due 2026-11-21]", "Q1: Which colour?", "FRESH-3", "claude --continue"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("show lacks %q:\n%s", want, out)
 		}
+	}
+	if out := f.mustRun(f.root, "questions"); !strings.Contains(out, "Which colour?") {
+		t.Errorf("questions:\n%s", out)
+	}
+	out = f.mustRun(f.root, "notes")
+	if !strings.Contains(out, "FRESH-3") || !strings.Contains(out, "cd "+filepath.Join(f.root, "home", "fresh")) || !strings.Contains(out, "1 note on 1 project") {
+		t.Errorf("notes:\n%s", out)
+	}
+	f.mustRun(f.root, "note", "home/fresh", "Close it?\nIt's old.")
+	if want := "home/fresh: task create -l note -d Close it?\nIt's old. -- Close it?"; f.calls[len(f.calls)-1] != want {
+		t.Errorf("note ran %q, want %q", f.calls[len(f.calls)-1], want)
+	}
+}
+
+func TestNoteTitle(t *testing.T) {
+	if got := noteTitle("Short one.\nMore"); got != "Short one." {
+		t.Errorf("short = %q", got)
+	}
+	got := noteTitle(strings.Repeat("ord, ", 40))
+	if n := len([]rune(got)); n > maxTitle+1 || !strings.HasSuffix(got, "ord…") {
+		t.Errorf("long = %q (%d)", got, n)
 	}
 }
 
 func TestHTTPAPI(t *testing.T) {
 	f := newFixture(t)
-	f.project("code/a", nil)
+	f.track("code/a", "a", "status: idea\n", "",
+		taskFile("A-1", "Asks", "To Do", "", "<!-- SECTION:QUESTIONS:BEGIN -->\n### Q1\n\nAsked 2026-10-03T10:00:00Z\n\n> Which?\n<!-- SECTION:QUESTIONS:END -->\n"),
+		taskFile("A-2", "Answered note", "Done", "labels: [note]\n", ""),
+		taskFile("A-3", "Asked note", "To Do", "labels: [note]\n", "<!-- SECTION:QUESTIONS:BEGIN -->\n### Q3\n\nAsked 2026-10-03T10:00:00Z\n\n> Which?\n<!-- SECTION:QUESTIONS:END -->\n"))
 	f.project("code/fresh", nil)
-	f.registry(`{"version": 1, "projects": [{"id": "code/a", "name": "A", "status": "idea", "custom": [1]}]}`)
 	a, _, _ := f.app(f.root)
 	srv := newServer(a, 7777)
 	do := func(method, target, body string, headers map[string]string) (int, map[string]any) {
@@ -885,34 +1005,62 @@ func TestHTTPAPI(t *testing.T) {
 		t.Errorf("GET / = %d", code)
 	}
 	code, m := do("GET", "/api/board", "", nil)
-	if code != 200 || len(m["projects"].([]any)) != 2 || m["registry"] != filepath.Join(f.root, "projects.json") {
+	if code != 200 || len(m["projects"].([]any)) != 2 {
 		t.Errorf("GET /api/board = %d %v", code, m)
 	}
 
-	code, m = do("POST", "/api/project?id=code/a", `{"status": "active", "next": "do it"}`, map[string]string{"Origin": "http://127.0.0.1:7777", "Content-Type": "application/json"})
-	if code != 200 || m["status"] != "active" || m["next"] != "do it" || m["updated"] != "2026-11-20" || m["facts"] == nil {
+	own := map[string]string{"Origin": "http://127.0.0.1:7777", "Content-Type": "application/json"}
+	code, m = do("POST", "/api/project?id=code/a", `{"status": "active", "stands": "Going", "tasks": [], "facts": {}}`, own)
+	if code != 200 || m["status"] != "active" || m["stands"] != "Going" || m["facts"] == nil {
 		t.Errorf("POST = %d %v", code, m)
 	}
-	if !strings.Contains(read(t, filepath.Join(f.root, "projects.json")), `"custom": [`) {
-		t.Error("POST dropped an unknown key")
-	}
-	code, m = do("POST", "/api/project?id=code/fresh", `{"left_off": "started"}`, nil)
-	if code != 200 || m["status"] != "paused" || m["untriaged"] != false || m["name"] != "fresh" {
-		t.Errorf("POST creating an entry = %d %v", code, m)
+	code, m = do("POST", "/api/project?id=code/fresh", `{"status": "idea"}`, nil)
+	if code != 200 || m["status"] != "idea" || m["untracked"] != false || m["name"] != "fresh" {
+		t.Errorf("POST starting a backlog = %d %v", code, m)
 	}
 
+	for body, want := range map[string]string{
+		`{"op": "add", "text": " Buy\nscrews "}`:                          "task create -- Buy screws",
+		`{"op": "note", "text": "Look here"}`:                             "task create -l note -d Look here -- Look here",
+		`{"op": "start", "task": "a-1"}`:                                  "task edit A-1 -s In Progress",
+		`{"op": "stop", "task": "A-1"}`:                                   "task edit A-1 -s To Do",
+		`{"op": "done", "task": "A-1"}`:                                   "task edit A-1 -s Done",
+		`{"op": "answer", "task": "A-1", "number": 1, "text": "The red"}`: "task answer --author @owner -- A-1 1 The red",
+		`{"op": "reply", "task": "A-2", "text": "And that"}`:              "task edit A-2 -s To Do --comment And that --comment-author @owner",
+		`{"op": "reply", "task": "A-3", "text": "Blue"}`:                  "task answer --author @owner -- A-3 3 Blue",
+		`{"op": "clear", "task": "A-2"}`:                                  "task edit A-2 --remove-label note",
+		`{"op": "archive", "task": "A-3"}`:                                "task archive A-3",
+	} {
+		f.calls = nil
+		if code, m := do("POST", "/api/tasks?id=code/a", body, own); code != 200 || m["id"] != "code/a" {
+			t.Errorf("%s = %d %v", body, code, m)
+		}
+		if !slices.Equal(f.calls, []string{"code/a: " + want}) {
+			t.Errorf("%s ran %q, want %q", body, f.calls, want)
+		}
+	}
+
+	f.calls = nil
+	before := read(t, filepath.Join(f.root, "code/a/backlog/docs/Project.md"))
 	bad := []struct {
 		name, target, body string
 		headers            map[string]string
 		want               int
 	}{
 		{"bad status", "/api/project?id=code/a", `{"status": "nope"}`, nil, 400},
+		{"good and bad", "/api/project?id=code/a", `{"summary": "x", "tags": "web"}`, nil, 400},
+		{"unknown key", "/api/project?id=code/a", `{"colour": "red"}`, nil, 400},
+		{"other id", "/api/project?id=code/a", `{"id": "code/b"}`, nil, 400},
 		{"not an object", "/api/project?id=code/a", `[1]`, nil, 400},
 		{"no id", "/api/project", `{}`, nil, 400},
 		{"unknown project", "/api/project?id=code/zzz", `{"status": "idea"}`, nil, 404},
 		{"path escape", "/api/project?id=../../etc", `{"status": "idea"}`, nil, 404},
 		{"foreign origin", "/api/project?id=code/a", `{"status": "done"}`, map[string]string{"Origin": "http://evil.example"}, 403},
 		{"rebound host", "/api/project?id=code/a", `{"status": "done"}`, map[string]string{"Host": "evil.example:7777", "Origin": "http://evil.example:7777"}, 403},
+		{"unknown op", "/api/tasks?id=code/a", `{"op": "burn", "task": "A-1"}`, nil, 400},
+		{"unknown task", "/api/tasks?id=code/a", `{"op": "done", "task": "A-9"}`, nil, 400},
+		{"empty add", "/api/tasks?id=code/a", `{"op": "add", "text": " "}`, nil, 400},
+		{"not JSON", "/api/tasks?id=code/a", `op=add`, nil, 400},
 	}
 	for _, tc := range bad {
 		code, m := do("POST", tc.target, tc.body, tc.headers)
@@ -920,8 +1068,8 @@ func TestHTTPAPI(t *testing.T) {
 			t.Errorf("%s: %d %v, want %d with an error", tc.name, code, m, tc.want)
 		}
 	}
-	if p := mustLoad(t, f).find("code/a"); p.Status != "active" {
-		t.Errorf("a refused POST changed the registry: %+v", p)
+	if len(f.calls) > 0 || read(t, filepath.Join(f.root, "code/a/backlog/docs/Project.md")) != before {
+		t.Errorf("a refused POST changed something: %q", f.calls)
 	}
 	if code, _ := do("GET", "/api/board", "", map[string]string{"Host": "evil.example:7777"}); code != 403 {
 		t.Errorf("GET with a foreign Host = %d", code)
@@ -968,177 +1116,81 @@ func TestDaysBetween(t *testing.T) {
 	}
 }
 
-func TestNextStepPrefersRegistry(t *testing.T) {
+func TestNextStepPrefersBacklog(t *testing.T) {
 	vault := &vaultFacts{NextAction: "old vault task"}
-	if got := nextStep(&card{Next: "fresh step", Facts: facts{Vault: vault}}); got != "fresh step" {
-		t.Errorf("registry next should win, got %q", got)
+	if got := nextStep(&card{Next: &task{Title: "fresh"}, Facts: facts{Vault: vault}}); got != "fresh" {
+		t.Errorf("the backlog should win, got %q", got)
 	}
 	if got := nextStep(&card{Facts: facts{Vault: vault}}); got != "old vault task" {
-		t.Errorf("vault task should fill an empty next, got %q", got)
+		t.Errorf("the vault's task should fill an empty next, got %q", got)
 	}
 	if got := nextStep(&card{}); got != "" {
 		t.Errorf("no next anywhere, got %q", got)
 	}
 }
 
-func TestCommentCommands(t *testing.T) {
+// With the real CLI, when it is installed: what it writes is what we read.
+func TestRealBacklog(t *testing.T) {
+	if _, err := runBacklog(t.TempDir(), "--version"); err != nil {
+		t.Skip("backlog not installed")
+	}
 	f := newFixture(t)
-	dir := f.project("code/tool", nil)
-	f.project("home/shed", nil)
-	f.registry(`{"version": 1, "projects": [{"id": "code/tool", "name": "tool", "status": "idea", "updated": "2026-11-01"}]}`)
-
-	if out := f.mustRun(f.root, "comments"); !strings.Contains(out, "No open comments") {
-		t.Errorf("empty queue:\n%s", out)
-	}
-	f.mustRun(dir, "comment", "Is this still wanted?\nCheck the README.")
-	f.mustRun(f.root, "comment", "home/shed", "File it under ideas")
-	reg := mustLoad(t, f)
-	p := reg.find("code/tool")
-	if len(p.Comments) != 1 || p.Comments[0].Status != "open" || len(p.Comments[0].ID) != 6 || p.Comments[0].Created == "" {
-		t.Fatalf("after comment: %+v", p.Comments)
-	}
-	if p.Updated != "2026-11-01" {
-		t.Errorf("a comment bumped updated to %s", p.Updated)
-	}
-	if s := reg.find("home/shed"); s == nil || s.Status != "paused" || len(s.Comments) != 1 {
-		t.Errorf("comment on a folder without an entry: %+v", s)
-	}
-	id := p.Comments[0].ID
-
-	out := f.mustRun(f.root, "comments")
-	for _, want := range []string{"tool (code/tool)  idea", id + "  ", "> Is this still wanted?", "> Check the README.", "2 open comments on 2 projects"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("comments lacks %q:\n%s", want, out)
+	dir := f.project("home/shed", nil)
+	a, _, errOut := f.app(dir)
+	a.backlog = runBacklog
+	do := func(args ...string) {
+		t.Helper()
+		if code := a.run(args); code != 0 {
+			t.Fatalf("%v: %s", args, errOut)
 		}
 	}
-	if out := f.mustRun(f.root, "list"); !strings.Contains(out, "1 open comment") {
-		t.Errorf("list doesn't count the comment:\n%s", out)
+	do("init", "--summary", "The shed: tools & paint", "--status", "active")
+	change := func(ch taskChange) {
+		t.Helper()
+		p, err := a.find(a.config(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.changeTask(p, ch); err != nil {
+			t.Fatal(err)
+		}
 	}
-
-	f.mustRun(f.root, "reply", id[:4], "Which README, the repo's or the docs folder's?")
-	if c := mustLoad(t, f).find("code/tool").Comments[0]; c.Status != "open" || len(c.Replies) != 1 || c.Replies[0].From != fromAgent {
-		t.Errorf("after reply: %+v", c)
-	}
-	f.mustRun(f.root, "resolve", id, "Marked it dropped and said why in the README.")
-	if c := mustLoad(t, f).find("code/tool").Comments[0]; c.Status != "resolved" || len(c.Replies) != 2 {
-		t.Errorf("after resolve: %+v", c)
-	}
-	if out := f.mustRun(f.root, "comments"); strings.Contains(out, id) {
-		t.Errorf("a resolved comment is still queued:\n%s", out)
-	}
-	out = f.mustRun(f.root, "comments", "--all", "--json")
-	var entries []struct {
-		Project  string     `json:"project"`
-		Path     string     `json:"path"`
-		Comments []*comment `json:"comments"`
-	}
-	if err := json.Unmarshal([]byte(out), &entries); err != nil || len(entries) != 2 || entries[0].Path != dir {
-		t.Errorf("comments --all --json = %v %s", err, out)
-	}
-	if out := f.mustRun(f.root, "show", "code/tool"); !strings.Contains(out, "comments:") || !strings.Contains(out, "Claude, ") {
-		t.Errorf("show lacks the comment:\n%s", out)
-	}
-	f.mustRun(f.root, "reopen", id)
-	if c := mustLoad(t, f).find("code/tool").Comments[0]; c.Status != "open" {
-		t.Errorf("after reopen: %+v", c)
-	}
-
+	change(taskChange{Op: "note", Text: "- Is this still wanted?\nCheck the README, it's \"old\"."})
+	change(taskChange{Op: "add", Text: "Paint: the door, a 'long' title that goes on past eighty characters so that it folds"})
 	for _, args := range [][]string{
-		{"dismiss", id},                // dismiss needs the reason
-		{"reply", id},                  // reply needs text
-		{"resolve", "zzzzzz"},          // no such comment
-		{"resolve", id[:2]},            // too short to be a prefix
-		{"comment", "code/tool", "  "}, // empty
-		{"comment", "nowhere/x", "hi"},
+		{"task", "ask", "SHED-1", "Which README?", "--author", authorAgent},
+		{"task", "ask", "SHED-2", "Which colour?"},
 	} {
-		if _, _, code := f.run(f.root, args...); code == 0 {
-			t.Errorf("%v succeeded", args)
+		if _, err := runBacklog(dir, args...); err != nil {
+			t.Fatal(err)
 		}
+	}
+	change(taskChange{Op: "answer", Task: "SHED-2", Number: 1, Text: "Red"})
+	change(taskChange{Op: "start", Task: "SHED-2"})
+	change(taskChange{Op: "reply", Task: "SHED-1", Text: "- The repo's"})
+	if _, err := runBacklog(dir, "task", "edit", "SHED-1", "-s", "Done", "--final-summary", "Dropped it."); err != nil {
+		t.Fatal(err)
+	}
+	cd := f.board().card(t, "home/shed")
+	if cd.Summary != "The shed: tools & paint" || cd.Status != "active" || cd.Prefix != "SHED" || len(cd.Tasks) != 1 || len(cd.Notes) != 1 {
+		t.Fatalf("card = %+v", cd)
+	}
+	if n := cd.Next; n == nil || n.Stage != stageDoing || !strings.HasPrefix(n.Title, "Paint: the door, a 'long'") || !strings.HasSuffix(n.Title, "it folds") || len(n.Questions) != 0 {
+		t.Errorf("next = %+v", cd.Next)
+	}
+	n := cd.Notes[0]
+	if noteState(n) != "answered" || n.Text != "- Is this still wanted?\nCheck the README, it's \"old\"." || len(n.Thread) != 3 || n.Thread[1].From != fromOwner || n.Thread[2].Text != "Dropped it." {
+		t.Errorf("note = %+v", n)
+	}
+	change(taskChange{Op: "reply", Task: "SHED-1", Text: "--one more thing"})
+	if n := f.board().card(t, "home/shed").Notes[0]; noteState(n) != "queued" || !slices.ContainsFunc(n.Thread, func(m message) bool { return m.From == fromOwner && m.Text == "--one more thing" }) { // all in one second here, so in no set order
+		t.Errorf("after a follow-up: %+v", n)
+	}
+	change(taskChange{Op: "archive", Task: "SHED-1"})
+	if n := f.board().card(t, "home/shed").Notes; len(n) != 0 {
+		t.Errorf("archived note still on the card: %+v", n)
 	}
 	if out, _, code := f.run(f.root, "validate"); code != 0 {
-		t.Errorf("validate after the comment commands:\n%s", out)
-	}
-}
-
-func TestValidateComments(t *testing.T) {
-	f := newFixture(t)
-	f.project("code/a", nil)
-	f.project("code/b", nil)
-	f.registry(`{"version": 1, "projects": [
-		{"id": "code/a", "name": "a", "status": "idea", "next": "x", "comments": [{"id": "abc123", "text": "one", "status": "open"}, {"id": "def456", "text": "", "status": "later"}]},
-		{"id": "code/b", "name": "b", "status": "idea", "comments": [{"id": "abc123", "text": "two", "status": "resolved"}]}
-	]}`)
-	out, _, code := f.run(f.root, "validate")
-	if code == 0 {
-		t.Error("validate passed broken comments")
-	}
-	for _, want := range []string{"id abc123 is also on code/a", "comments[1]: no text", `unknown status "later"`} {
-		if !strings.Contains(out, want) {
-			t.Errorf("validate lacks %q:\n%s", want, out)
-		}
-	}
-}
-
-func TestCommentsHTTP(t *testing.T) {
-	f := newFixture(t)
-	f.project("code/a", nil)
-	f.registry(`{"version": 1, "projects": [{"id": "code/a", "name": "A", "status": "idea"}]}`)
-	a, _, _ := f.app(f.root)
-	srv := newServer(a, 7777)
-	post := func(target, body string) (int, map[string]any) {
-		t.Helper()
-		req := httptest.NewRequest("POST", target, strings.NewReader(body))
-		req.Host = "127.0.0.1:7777"
-		req.Header.Set("Origin", "http://127.0.0.1:7777")
-		rec := httptest.NewRecorder()
-		srv.ServeHTTP(rec, req)
-		var m map[string]any
-		if err := json.Unmarshal(rec.Body.Bytes(), &m); err != nil {
-			t.Fatalf("POST %s: bad JSON %q", target, rec.Body.String())
-		}
-		return rec.Code, m
-	}
-	comments := func(m map[string]any) []any { c, _ := m["comments"].([]any); return c }
-
-	code, m := post("/api/comments?id=code/a", `{"op": "add", "text": "Split this into two cards"}`)
-	if code != 200 || len(comments(m)) != 1 || m["facts"] == nil {
-		t.Fatalf("add = %d %v", code, m)
-	}
-	id := comments(m)[0].(map[string]any)["id"].(string)
-	if p := mustLoad(t, f).find("code/a"); p.Updated != "" {
-		t.Errorf("a comment set updated: %q", p.Updated)
-	}
-
-	// Claude resolves it from the CLI; the owner's follow-up from the board reopens it.
-	f.mustRun(f.root, "resolve", id, "Done")
-	code, m = post("/api/comments?id=code/a", `{"op": "reply", "comment": "`+id+`", "text": "Also move the photos"}`)
-	c := comments(m)[0].(map[string]any)
-	if code != 200 || c["status"] != "open" || len(c["replies"].([]any)) != 2 || c["replies"].([]any)[1].(map[string]any)["from"] != fromOwner {
-		t.Errorf("owner reply = %d %v", code, m)
-	}
-
-	for _, tc := range []struct{ name, target, body string }{
-		{"resolve is the agent's", "/api/comments?id=code/a", `{"op": "resolve", "comment": "` + id + `"}`},
-		{"unknown comment", "/api/comments?id=code/a", `{"op": "reply", "comment": "000000", "text": "x"}`},
-		{"empty add", "/api/comments?id=code/a", `{"op": "add", "text": " "}`},
-		{"not JSON", "/api/comments?id=code/a", `op=add`},
-		{"no id", "/api/comments", `{"op": "add", "text": "x"}`},
-	} {
-		if code, m := post(tc.target, tc.body); code != 400 || m["error"] == nil {
-			t.Errorf("%s: %d %v", tc.name, code, m)
-		}
-	}
-	if code, _ := post("/api/comments?id=code/zzz", `{"op": "add", "text": "x"}`); code != 404 {
-		t.Errorf("unknown project = %d", code)
-	}
-
-	code, m = post("/api/comments?id=code/a", `{"op": "delete", "comment": "`+id+`"}`)
-	if code != 200 || len(comments(m)) != 0 {
-		t.Errorf("delete = %d %v", code, m)
-	}
-	// A whole card sent back to /api/project, comments and all, still saves.
-	code, m = post("/api/project?id=code/a", `{"next": "go", "comments": [{"id": "x"}]}`)
-	if code != 200 || m["next"] != "go" || len(comments(m)) != 0 {
-		t.Errorf("POST /api/project with comments = %d %v", code, m)
+		t.Errorf("validate:\n%s", out)
 	}
 }

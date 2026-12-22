@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -42,8 +43,8 @@ func (a *app) serve(args []string) error {
 	return srv.Serve(ln)
 }
 
-// server serves the live board. Every request rescans or rereads the registry,
-// so edits made elsewhere (set, a text editor) show up on refresh.
+// server serves the live board. Every request rescans, so edits made elsewhere
+// (backlog, set, a text editor) show up on refresh.
 type server struct {
 	a     *app
 	hosts []string // the Host headers we answer, against DNS rebinding
@@ -57,7 +58,7 @@ func newServer(a *app, port int) *server {
 	s.mux.HandleFunc("GET /{$}", s.page)
 	s.mux.HandleFunc("GET /api/board", s.board)
 	s.mux.HandleFunc("POST /api/project", s.project)
-	s.mux.HandleFunc("POST /api/comments", s.comments)
+	s.mux.HandleFunc("POST /api/tasks", s.tasks)
 	return s
 }
 
@@ -101,69 +102,83 @@ func (s *server) board(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, b)
 }
 
-// project sets curated fields on one project, creating its registry entry when
-// the folder exists but has none, and answers with the project as /api/board
+// project changes fields of one project's Project.md, giving the folder a
+// backlog first when it has none, and answers with the project as /api/board
 // shows it.
 func (s *server) project(w http.ResponseWriter, r *http.Request) {
-	id := r.URL.Query().Get("id")
-	if id == "" {
-		writeError(w, http.StatusBadRequest, "missing ?id=")
-		return
-	}
 	var patch map[string]json.RawMessage
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
 	if err := dec.Decode(&patch); err != nil || patch == nil {
 		writeError(w, http.StatusBadRequest, "the body must be a JSON object of fields to set")
 		return
 	}
-	c := s.a.config()
-	status, err := s.update(c, id, func(_ *registry, p *project) error {
-		if err := applyPatch(p, patch); err != nil {
-			return err
-		}
-		p.Updated = c.now.Format("2006-01-02")
-		return nil
-	})
-	if err != nil {
-		writeError(w, status, err.Error())
-		return
-	}
-	s.writeCard(w, c, id)
+	s.change(w, r, func(c *config, p place) error { return s.a.patch(p, patch, c.now) })
 }
 
-// comments makes one change to a project's comments as the owner:
-// {"op": "add", "text": …}, or {"op": "reply"|"reopen"|"delete", "comment": id,
-// "text": …}. It answers with the project as /api/board shows it.
-func (s *server) comments(w http.ResponseWriter, r *http.Request) {
+// tasks makes one change to a project's tasks: a taskChange as JSON.
+func (s *server) tasks(w http.ResponseWriter, r *http.Request) {
+	var ch taskChange
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	if err := dec.Decode(&ch); err != nil {
+		writeError(w, http.StatusBadRequest, `the body must be {"op": …, "task": …, "text": …}`)
+		return
+	}
+	s.change(w, r, func(_ *config, p place) error {
+		_, err := s.a.changeTask(p, ch)
+		return err
+	})
+}
+
+// change runs one edit of the project ?id= names, one at a time, and answers
+// with its card. The id is only ever matched against the folder listing, never
+// joined onto a path.
+func (s *server) change(w http.ResponseWriter, r *http.Request, edit func(*config, place) error) {
 	id := r.URL.Query().Get("id")
 	if id == "" {
 		writeError(w, http.StatusBadRequest, "missing ?id=")
 		return
 	}
-	var req struct {
-		Op      string `json:"op"`
-		Comment string `json:"comment"`
-		Text    string `json:"text"`
-	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
-	if err := dec.Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, `the body must be {"op": …, "comment": …, "text": …}`)
-		return
-	}
-	if !slices.Contains(ownerOps, req.Op) {
-		writeError(w, http.StatusBadRequest, fmt.Sprintf("op %q: the board can %s", req.Op, strings.Join(ownerOps, ", ")))
-		return
-	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	c := s.a.config()
-	status, err := s.update(c, id, func(reg *registry, p *project) error {
-		_, err := applyComment(reg, p, req.Op, req.Comment, req.Text, fromOwner, c.now)
-		return err
-	})
-	if err != nil {
-		writeError(w, status, err.Error())
+	find := func() (place, bool) {
+		list, _, _, err := c.places()
+		if err != nil {
+			return place{}, false
+		}
+		i := slices.IndexFunc(list, func(p place) bool { return p.id == id })
+		if i < 0 {
+			return place{}, false
+		}
+		return list[i], true
+	}
+	p, ok := find()
+	if !ok {
+		writeError(w, http.StatusNotFound, fmt.Sprintf("no project %q", id))
+		return
+	}
+	if !p.tracked {
+		if err := s.a.initProject(c, p, initOptions{local: hasRemote(p.dir)}); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		p, _ = find()
+	}
+	if err := edit(c, p); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	s.writeCard(w, c, id)
+}
+
+// hasRemote says whether a folder is a repo that is pushed somewhere. The board
+// can't ask whether that is public, so it keeps such a backlog out of git.
+func hasRemote(dir string) bool {
+	if !exists(filepath.Join(dir, ".git")) {
+		return false
+	}
+	remote, err := gitOut(dir, "config", "--get", "remote.origin.url")
+	return err == nil && remote != ""
 }
 
 func (s *server) writeCard(w http.ResponseWriter, c *config, id string) {
@@ -173,38 +188,6 @@ func (s *server) writeCard(w http.ResponseWriter, c *config, id string) {
 		return
 	}
 	writeJSON(w, http.StatusOK, b.Projects[0])
-}
-
-// update loads the registry, finds or makes id's entry, lets change edit it
-// (a change error is the client's: 400) and saves.
-func (s *server) update(c *config, id string, change func(*registry, *project) error) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	reg, err := loadRegistry(c.registry)
-	if err != nil {
-		return http.StatusInternalServerError, err
-	}
-	p := reg.find(id)
-	if p == nil {
-		// Only a real project folder gets a new entry; the id comes from the
-		// folder listing, never from joining the request's id onto a path.
-		ids, _, err := folders(c.root)
-		if err != nil {
-			return http.StatusInternalServerError, err
-		}
-		if !slices.Contains(ids, id) {
-			return http.StatusNotFound, fmt.Errorf("no project %q: no registry entry and no folder", id)
-		}
-		p = &project{ID: id, Name: id[strings.LastIndex(id, "/")+1:], Status: "paused"}
-		reg.Projects = append(reg.Projects, p)
-	}
-	if err := change(reg, p); err != nil {
-		return http.StatusBadRequest, err
-	}
-	if err := reg.save(c.registry); err != nil {
-		return http.StatusInternalServerError, err
-	}
-	return http.StatusOK, nil
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
