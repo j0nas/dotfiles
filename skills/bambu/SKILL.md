@@ -307,6 +307,10 @@ enumeration — `printer_extruder_id` × `printer_extruder_variant`:
   `~/Desktop/projects/3d/bambu/temp-tower-petg-260-210.3mf` as the 0.6 ground truth).
 - `filament_extruder_variant` is the machine-side enumeration — never copy it from a
   filament profile (stock profiles carry a bogus single-entry list).
+- On the H2C 0.6 with exactly 5 filaments, per-filament keys and per-combo keys are both length 5
+  (`initial_layer_speed`, `nozzle_volume`, `print_extruder_id` are combos). To clone or edit a
+  filament slot, pick keys by name (the keys of `fdm_filament_common.json`, `fdm_filament_pla.json`
+  and the Generic preset, plus `filament_*`), never by array length (verified 02.09, 2026-12).
 
 To go from 1 filament slot to N: duplicate per-filament entries, expand per-filament×variant
 groups `[v0,v1]` → `[v0,v1,v0,v1,…]`, resize the flush matrix to N²×extruders, and set
@@ -414,24 +418,45 @@ views with an mm grid; find flat faces by normal plus a z histogram restricted t
 mean (a neighbouring part's face can sit 0.5 mm away); look from above at what stays visible,
 since parts often cover each other's top faces; design; paint; render from several angles in the
 planned colours and in greyscale; write the project; slice with the CLI; render the G-code; read
-per-layer tool changes from the G-code (`; Z_HEIGHT:` + `M620 S<n>A`).
+per-layer tool changes from the G-code (`; Z_HEIGHT:` + the filament switches). On the H2C every
+switch is a `T<n> H-1` line (n = slot - 1); `M620 S<n>A` appears only for AMS loads, so a parser
+keyed on M620 mislabels colours. Unwrap wall toolpaths onto (arc length, z) to see a wall pattern
+as printed; split long moves first, single-colour layers are a few long segments.
 
 **Cost model.** Print time follows how many filaments share a LAYER, not painted area: a layer
 with k colours costs about k-1 changes. Studio estimates ~60 s per change on the H2C; a forum
 stopwatch test measured 40-45 s end to end, the hotend swap itself under ~14 s
 ([forum](https://forum.bambulab.com/t/h2c-vortex-toolhead-change-times/241465)). Changes are
 purge-free only while every filament has its own hotend.
-- Keep at most 3 colours through the full height of a part (left + 2 right); put fine detail in
-  a 4th or 5th colour on top skins, the first layers, or horizontal bands.
-- Tall parts printed alone in the upper layers: colour by height bands, one change per band.
-- Removing a through-height colour saves less than expected (left/right switches cost too), so
-  don't sacrifice the design for it.
+- Jonas does not mind long prints (2026-12-13: "the H2C is a workhorse, be more ambitious"): don't
+  trade a design for time; report the time and the change count instead. A deck box body with a
+  patterned wall band and lattice panels on every layer came to 10 h and ~450 changes.
+- With five colours on the H2C (one left, four in the AMS, three 0.6 HF hotends on the right) two
+  AMS filaments share a hotend; give that pair to colours that never meet on a layer. The map
+  decides time too: the dominant colour alone on the left nozzle cut a striped body from 13 h 23 to
+  10 h 58.
+- Horizontal stripes are layer-aligned and cheap; a stripe painted through the whole wall (inner
+  surfaces too) prints as single-colour layers.
 
 **CLI gotchas.** Manual filament map in the project (`filament_map_mode` "Manual") segfaults
 the CLI (exit 139, `CLI::run`) unless you also pass `--filament-map-mode Manual --filament-map
 "1,2,2,2,2"` (it reads `filament_map` from CLI-only config). The GUI reads the plate's
 `filament_maps` instead, and opens a programmatic manual map fine (Studio 02.09; it survives a
 filament sync and save). CLI thumbnails render uncoloured, so they prove nothing about paint.
+On a multi-plate project with a manual map, `--slice 0` fails ("Group error in manual mode")
+whatever the map; `--slice N` per plate works. Each plate needs its own prime tower position
+(`wipe_tower_x`/`wipe_tower_y`, one entry per plate, plate-local) inside both nozzles' reach
+(`extruder_printable_area`), or the plate fails "G-code in unprintable area of multi-extruder
+printers".
+
+**Moving a project to another printer.** Plates sit on a grid with a stride of 1.2 x the bed
+(Studio's plate gap): plate i (0-based) has its origin at (col x 1.2 x bed width, -row x 1.2 x bed
+depth), cols = ceil(sqrt(plates)). Build items keep their old printer's positions, so re-place each
+item's translation on the new grid, or objects land off their plates. To swap in synced settings,
+replace `project_settings.config` with a synced project's and keep the object, plate and
+per-object metadata of the source. A user preset's `nil` per-variant values mean "inherit": resolve
+them from the parent system preset (`inherits`), or the template's old value stays (a silk slot
+kept 7.5 mm³/s instead of 12).
 
 **Pitfalls.**
 - Strokes narrower than ~3 mm print as two outline loops with a gap at 0.6 mm; below ~1.8 mm
@@ -460,6 +485,26 @@ filament sync and save). CLI thumbnails render uncoloured, so they prove nothing
   print. Diagnose a slow slice with `sample <pid> 3` (read the busy thread), then slice probe
   files that keep only one surface class's paint (flat top, flat bottom, sloped, per part) on
   the idle cores.
+- **Dense paint on a flat face stalls the slicer too.** Lettering and a lattice painted on a lid
+  printed face down (about 900k leaves, most from the fan of sliver triangles CAD exports for a
+  rounded rectangle) ran over ten minutes single-threaded without finishing. Put artwork on flat
+  faces in as flush inlay parts instead: rasterise the 2D masks, trace them (scikit-image
+  `find_contours`, even-odd union in shapely), extrude 0.6-0.7 mm into the face with manifold3d,
+  and add each as a `normal_part` of the object with its own filament. Later parts win where
+  volumes overlap, so they need no boolean against the body; that lid sliced in one second, and
+  each part shows in Studio's object list where Jonas can recolour it. Clip the parts to the flat
+  face shrunk by ~0.6 mm, or they poke out of the edge fillet.
+  The same route works for artwork on flat vertical walls (a deck caddy's side and back panels,
+  2026-12): build the art as shapely vector shapes in panel coordinates, resolve each filament's
+  visible region per panel, extrude 1.2 mm into the wall and start the part 0.02 mm proud of the
+  face so part and body never share a surface. Four parts, 1,377 changes, sliced in 5 s. Check
+  the wall behind is thicker than the inlay. Studio labels the body's contour behind an inlay
+  "Outer wall" too, so a G-code unwrap must keep only segments within ~0.5 mm of the outer face.
+- Blender renders of a design (5.3): the AgX view transform washes saturated filament colours
+  out to pastels; `Khronos PBR Neutral` keeps the slot hexes close. `ShaderNodeWaveTexture` no
+  longer exists there; build stripes from Separate XYZ → Math sine.
+- Faces that only touch a band boundary (sharing its z) are outside it: test overlap with a small
+  inward tolerance, or the faces above and below the band take its context.
 
 **Paint depth.** `mmu_segmented_region_max_width` (mm, 0 = unlimited, the default in Jonas's
 projects) limits how far a painted colour reaches into the part from its surface;

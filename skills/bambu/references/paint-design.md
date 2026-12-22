@@ -95,6 +95,9 @@ a wasted round.
 - The pared-down second print of that scheme: one colour per part, pattern only on the thick main
   body, one colour dropped because it looked bad in the mix. He called it perfect.
 - Disliked: generic sci-fi emblems (a hexagon core with chevrons and "power lines" read as slop).
+- Disliked: a quote printed on the underside of a deck box, and a single plain colour band as the
+  only wall decoration ("can do something more intricate"; print time is no object to him). Walls
+  take full patterns: a woven sash band plus a lattice on recessed panels came to ~10 h on the H2C.
 
 ## Process
 

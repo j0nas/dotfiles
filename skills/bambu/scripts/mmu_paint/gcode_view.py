@@ -10,7 +10,9 @@ feat = ""
 for ln in open(sys.argv[1]):
     if ln.startswith("; Z_HEIGHT:"):
         z = float(ln.split(":")[1])
-    elif ln.startswith("M620 S"):
+    elif ln[:1] == "T" and " H-1" in ln:  # H2C filament switch: T<slot-1> H-1
+        fil = int(ln[1:].split()[0]) + 1
+    elif ln.startswith("M620 S"):          # AMS load (older printers switch only this way)
         m = re.match(r"M620 S(\d+)A", ln)
         if m:
             fil = int(m.group(1)) + 1
