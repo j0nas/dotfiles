@@ -141,14 +141,22 @@ done < <(git ls-files '*.json')
 # live file by the modify template, so validate BOTH the managed source and the
 # merged result — rendered with the managed file standing in for the live one.
 # A personal Mac also merges Claude-settings.personal.json over the shared keys.
+# The schema lists the tools a permission rule may name. Real ones it lacks go in
+# this allowlist and are left out of what it checks.
+claude_unschemaed_tools='["ReportFindings"]'
+claude_schema() { # settings on stdin
+  jq --argjson t "$claude_unschemaed_tools" \
+    'if .permissions then .permissions |= map_values(if type == "array" then . - $t else . end) else . end' \
+    | check-jsonschema --schemafile "$schemas/claude-code-settings.json" -
+}
 for f in Claude-settings.json Claude-settings.personal.json; do
-  if check-jsonschema --schemafile "$schemas/claude-code-settings.json" "$f" >/dev/null 2>"$err"; then
+  if claude_schema < "$f" >"$err" 2>&1; then
     ok "schema: $f"; else fail "schema: $f"; show_err; fi
 done
 for profile in personal work; do
   if merged="$(chezmoi execute-template --source "$repo" --override-data "{\"profile\":\"$profile\"}" \
                  --with-stdin --file dot_claude/modify_settings.json < Claude-settings.json 2>"$err")" \
-     && printf '%s' "$merged" | check-jsonschema --schemafile "$schemas/claude-code-settings.json" - >/dev/null 2>>"$err"; then
+     && printf '%s' "$merged" | claude_schema >>"$err" 2>&1; then
     ok "schema: dot_claude/modify_settings.json (merged output, $profile)"
   else
     fail "schema: dot_claude/modify_settings.json (merged output, $profile)"; show_err
@@ -158,12 +166,14 @@ done
 # "modelSetings") would pass the check above and silently do nothing. Every key
 # must be in the schema or in this allowlist of real settings SchemaStore hasn't
 # caught up with yet — each confirmed in the code.claude.com docs. An allowlisted
-# key the schema has since learned fails too, so a schema refresh prunes the list.
+# key or tool the schema has since learned fails too, so a refresh prunes the lists.
 claude_unschemaed='["modelSettings","feedbackDrafts"]'
-if keys="$(jq -r --slurpfile s "$schemas/claude-code-settings.json" --argjson extra "$claude_unschemaed" '
+if keys="$(jq -r --slurpfile s "$schemas/claude-code-settings.json" --argjson extra "$claude_unschemaed" \
+      --argjson tools "$claude_unschemaed_tools" '
       ($s[0].properties | keys) as $known
       | ([keys[] | select(IN($known[]) | not) | select(IN($extra[]) | not) | "unknown key: \(.)"]
-         + [$extra[] | select(IN($known[])) | "now in the schema, drop from claude_unschemaed: \(.)"])[]' \
+         + [$extra[] | select(IN($known[])) | "now in the schema, drop from claude_unschemaed: \(.)"]
+         + [$tools[] | select(test($s[0]."$defs".permissionRule.pattern)) | "now in the schema, drop from claude_unschemaed_tools: \(.)"])[]' \
       <(jq -s 'add' Claude-settings.json Claude-settings.personal.json) 2>"$err")" && [ -z "$keys" ]; then
   ok "no unknown keys: Claude-settings{,.personal}.json"
 else

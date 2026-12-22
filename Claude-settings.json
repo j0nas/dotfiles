@@ -6,8 +6,12 @@
     "allow": [
       "WebSearch",
       "Bash(llm-log *)"
+    ],
+    "deny": [
+      "ReportFindings"
     ]
   },
+  "disableWorkflows": true,
   "env": {
     "CLAUDE_CODE_DISABLE_ARTIFACT": "1"
   },
@@ -26,6 +30,16 @@
   },
   "skillOverrides": {
     "verify": "user-invocable-only",
+    "claude-approvals": "user-invocable-only",
+    "eval-builder": "user-invocable-only",
+    "fewer-permission-prompts": "user-invocable-only",
+    "keybindings-help": "user-invocable-only",
+    "plugin-authoring": "user-invocable-only",
+    "claude-api": "name-only",
+    "code-review": "name-only",
+    "dataviz": "name-only",
+    "schedule": "name-only",
+    "update-config": "name-only",
     "anthropic-skills:android-widget-builder": "name-only",
     "anthropic-skills:built-in-browser": "name-only",
     "anthropic-skills:chrome-browser": "name-only",

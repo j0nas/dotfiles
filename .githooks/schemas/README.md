@@ -14,7 +14,8 @@ a moving remote.
 **SchemaStore lags Claude Code.** The Claude schema allows unknown keys, so
 `validate` also requires every top-level key in `Claude-settings.json` to be in
 the schema or in its `claude_unschemaed` allowlist (real settings SchemaStore
-doesn't list yet). After a refresh, `validate` fails on any allowlisted key the
-schema has since learned — drop it from the list.
+doesn't list yet). Tools it lacks that a permission rule names go in
+`claude_unschemaed_tools`. After a refresh, `validate` fails on any allowlisted
+key or tool the schema has since learned — drop it from the list.
 
 To refresh a schema: `curl -fsSL <upstream> -o .githooks/schemas/<file>` and commit.

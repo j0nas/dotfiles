@@ -3,3 +3,5 @@
 # Claude Code session logs (llm-log, ~/.claude/rules/llm-sessions.md) stay on
 # the machine that wrote them, also in a repo that later turns public.
 llm-sessions/
+# Python bytecode, written beside any script that gets imported.
+__pycache__/
