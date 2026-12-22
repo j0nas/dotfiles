@@ -1,0 +1,1 @@
+Agents inherit the session's model, so pin one: `haiku` for mechanical work (search, fetch, verify), `sonnet` for reasoning steps, `opus` only when justified. Aliases, never dated model IDs. Before running a Workflow, check that each `agent()` in it pins a model and work out how many agents it can start: an unpinned one once ran 97 on Opus and used up a 5-hour window.

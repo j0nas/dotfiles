@@ -138,7 +138,7 @@ git -C <repo> rev-list --count HEAD
   - Example: "2 repos, ~170k lines of TypeScript, 1.8k commits → 9 scanners on Sonnet at high (security and data at xhigh), up to 9 verifiers on Sonnet at xhigh, 3 docs readers, the patterns pass and the compile on Sonnet at high. Go, lighter or heavier?"
   - A budget is models and effort levels. Never turn it into a token count or a share of the user's quota from a rule of thumb: what an agent spends varies several-fold from one codebase to the next.
   - Lighter and heavier are the columns of the tier table in step 4. Lighter also merges lenses; heavier splits them by module.
-  - If `claude-quota` exists, price the plan with it (`claude-quota plan sonnet:research=<n> sonnet:review=<n> …`) and pass on its verdict. It prices from what agents on this account have spent. If it says the plan doesn't fit, say so and propose the lighter tier before anything starts. Without it, give the plan and no figure.
+  - Give the plan and no figure.
   - Approving the budget is the user's opt-in to a workflow of that size.
   - Choosing topics is your job, not theirs: they don't know the codebase yet. Write your topic choices to `run.json`.
 - **Reader.** The report is written for a newcomer unless the person who will read it owns the codebase. Git usually answers this (the user is the top committer), so state what you assumed instead of asking, and write it to `run.json` `reader`.
@@ -213,9 +213,7 @@ Pass each agent `model` and `effort` explicitly. The standard column is the defa
 | cold reader | Sonnet, low | Sonnet, medium | Sonnet, medium |
 | fix batches (`fix` mode) | Sonnet, high | Sonnet, high; Opus for money, authorization and data-loss paths | Opus, high |
 
-Where `claude-quota` exists, log each agent you spawn yourself (`claude-quota start "<label>" <model> --kind research|review|implement`, then `end` with the tokens its notification reports), and the workflow's agents from its usage summary. That log is what makes the next plan's price real.
-
-**When the workflow returns, look at the quota before spawning anything more** (`claude-quota status`). If a window is nearly spent, stop here and say so: everything is in the workspace, `run.json` says `phase: report`, and a later session resumes at the compile.
+If a usage limit stops the session after the workflow returns, nothing is lost: everything is in the workspace, `run.json` says `phase: report`, and a later session resumes at the compile.
 
 **5. External systems** the user granted access to.
 1. For each system, add a row to `access.md`. The columns are system, status (granted, requested, found in code, unknown), how it's reached, read-only method, last pulled, and what it yields.
@@ -247,7 +245,7 @@ Systems found in code without access get a "found in code" row saying what acces
   - Rerun `scoreboard`, have the compile agent update the summary's facts and rerun `check-report`, and redeliver. From now on they lead.
 - Ask the user to flag any number that contradicts their gut feeling. For each one, re-check the measurement by hand and record the outcome in `log.md`: a measurement bug, or a real surprise.
 - Set `run.json` `status: done`, and add a `log.md` entry plus a report changelog line.
-- Stop any background watchers you started (`claude-quota watch`, monitors). A headless session can't exit while they run.
+- Stop any background watchers you started (monitors, waits). A headless session can't exit while they run.
 
 ### add-source <system>
 
