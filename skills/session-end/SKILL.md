@@ -1,4 +1,5 @@
 ---
+name: session-end
 description: Close out the session log. Writes this session's entry in each project it changed, finishes every draft other sessions left unfinished, and brings what the session made stale up to date.
 argument-hint: "[session id of a leftover draft]"
 ---

@@ -17,12 +17,11 @@ packages:
 
 # Only where profile = "personal" (.chezmoi.toml.tmpl); a work Mac skips these.
 # To bring one to a work Mac, move its line up into packages:. Files, scripts
-# and Claude skills/rules/commands have the same list in .chezmoiignore.
+# and Claude skills/rules have the same list in .chezmoiignore.
 personal:
   brews:
     - libusb  # mtg-proxy's own Cameo driver cuts over USB through it
     - llmfit  # picks the right local LLM + quant for this machine's hardware
-    - uv  # puts `uvx` on the system PATH for the Fusion360 MCP, which Claude spawns where mise's shims aren't. validate's uv is mise's (dot_config/mise/config.toml).
   casks:
     - android-commandlinetools  # the android CLI, and home of the Android SDK: run_onchange_after_setup-android-emulator installs the emulator Touchup's `pnpm devices` runs on (no Android Studio needed)
     - android-platform-tools  # adb/fastboot: talk to the Meta Quest 3 over USB (push GLBs, adb reverse for localhost WebXR, screenshots)
@@ -33,7 +32,7 @@ personal:
     - godot  # Godot 4.x game engine; cask puts a `godot` CLI shim on PATH (headless runs, script checks)
     - lm-studio
     - notunes  # Apple Music can't be uninstalled (sealed system volume); this kills it on launch and redirects media keys to Spotify
-    - solidcraft  # open-source parametric CAD (solidcraft.io); its MCP server is registered by install-solidcraft-mcp
+    - solidcraft  # open-source parametric CAD (solidcraft.io); its MCP server is registered per project (README)
     - spotify
     - t3-code  # T3 Code (t3.codes): desktop GUI over the Codex and Claude Code CLIs, on trial. Updates itself
     - tailscale-app  # lets the Herdr iPhone app reach this Mac's SSH (Remote Login) away from home. The standalone app can't run a Tailscale SSH server (only the CLI-only tailscaled variant can), so the phone logs in with its key through macOS sshd

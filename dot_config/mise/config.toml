@@ -11,7 +11,6 @@ jq = "latest"  # JSON parsing for shell scripts (e.g. the Claude Code statusline
 taplo = "latest"
 # uv: the venv/installer for the pipx: tools below. Without it mise's pipx backend
 # falls back to pipx→pip, whose "upgrade shared libraries" step fails now and then.
-# brew's uv (.chezmoidata.yaml) is there for another reason: the Fusion MCP's PATH.
 uv = "latest"
 "pipx:check-jsonschema" = "latest"  # pipx backend; uv (above) provides the venv
 shellcheck = "latest"  # lints the repo's shell scripts in the pre-commit hook + CI

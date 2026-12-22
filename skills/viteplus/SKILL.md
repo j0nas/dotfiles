@@ -1,3 +1,10 @@
+---
+name: viteplus
+description: Jonas's default stack for a new web or frontend project (Vite+, React, Tailwind) and the vp commands. Load before scaffolding any new web, frontend or JS/TS library project, and when a project uses vite-plus or `vp`.
+---
+
+# Vite+
+
 When scaffolding a **new** web/frontend project, default to Vite+ (https://viteplus.dev/) — not `npm create vite`, CRA, or a hand-rolled build/lint/test stack. Vite+ is one CLI (`vp`) over Vite/Rolldown build, Oxc lint/format/typecheck, Vitest, monorepo task caching, and library packaging. There is no global `vp` on PATH, on purpose: each project runs the `vite-plus` pinned in its own lockfile, and scaffolding fetches the latest release with `pnpm dlx`.
 
 ## Defaults

@@ -4,7 +4,6 @@ CLAUDE.md
 AGENTS.md
 SHORTCUTS.md
 skills
-commands
 rules
 {{/* Go source for the repo's own tools; .chezmoiscripts builds them into ~/.local/bin */}}
 tools
@@ -39,9 +38,7 @@ Library/LaunchAgents/org.deskflow.server.plist
 Mac, delete its line; packages have their own list in .chezmoidata.yaml.
 Scripts match as .chezmoiscripts/<name without run_* and .tmpl>. */}}
 .chezmoiscripts/disable-spotlight-indexing.sh
-.chezmoiscripts/install-fusion-mcp.sh
 .chezmoiscripts/install-hueforge.sh
-.chezmoiscripts/install-solidcraft-mcp.sh
 .chezmoiscripts/load-bambu-presets.sh
 .chezmoiscripts/setup-android-emulator.sh
 .chezmoiscripts/setup-notunes.sh
@@ -49,8 +46,8 @@ Scripts match as .chezmoiscripts/<name without run_* and .tmpl>. */}}
 .claude/skills/domains
 .claude/skills/project-board
 .claude/skills/quota-pacing
-.claude/commands/seedbox.md
-.claude/commands/stationary.md
+.claude/skills/seedbox
+.claude/skills/stationary
 .claude/rules/offload.md
 .claude/rules/quota-pacing.md
 .claude/rules/schedules.md

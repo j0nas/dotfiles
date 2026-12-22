@@ -26,7 +26,7 @@ What the script can't do:
 3. Log out and back in. Key repeat and the Spaces setting only apply then.
 4. Sign in: `claude` (then `/login`), iCloud (the Obsidian vault comes with it, plugins included), Brave and the other apps.
 5. Secrets (`~/.claude/secrets`) are skipped on a Mac that can't decrypt them. To add this one, run `ssh-keygen -t ed25519` and follow the header of `.age-recipients` on a Mac that can.
-6. Personal Macs: Fusion 360 comes from Autodesk and HueForge from its store; `chezmoi apply` then adds the Fusion add-in and installs HueForge from the zip in `~/Downloads`. In SolidCraft, tick Preferences → Assistant → "Let AI agents connect" so Claude drives the open window instead of a headless session.
+6. Personal Macs: Fusion 360 comes from Autodesk and HueForge from its store; `chezmoi apply` then installs HueForge from the zip in `~/Downloads`. In SolidCraft, tick Preferences → Assistant → "Let AI agents connect" so Claude drives the open window instead of a headless session.
 7. Personal Macs, Epson ET-8550: install the Drivers and Utilities Combo Package from [epson.com](https://epson.com/Support/Printers/All-In-Ones/ET-Series/Epson-ET-8550/s/SPT_C11CJ21201). Epson's CDN blocks scripts. AirPrint alone breaks ICC profiles and custom paper sizes, and Epson Print Layout needs the driver.
 8. The Mac at the G9 desk: `dot_config/g9-desk/README.md`.
 
@@ -48,6 +48,7 @@ zsh plugins are pinned, checksummed archives in `.chezmoiexternal.toml`.
 | Bring something personal to a work Mac | Move its line out of `personal:` in `.chezmoidata.yaml` or the profile block in `.chezmoiignore`, commit, then `chezmoi update` on the work Mac. |
 | Keep an app or VS Code extension | Add it to `.chezmoidata.yaml` → `chezmoi apply`. |
 | Add a CLI tool | `mise use -g <tool>@latest`, then commit `dot_config/mise/config.toml`. |
+| Let Claude use SolidCraft in a project | `cd <project> && claude mcp add solidcraft -- /Applications/SolidCraft.app/Contents/MacOS/solidcraft-cli mcp`, then start a new session. Not global, since it adds 1,600 tokens to every session. |
 | Add a zsh plugin | Add its archive URL + sha256 to `.chezmoiexternal.toml`, source it at the end of `dot_zshrc` → `chezmoi apply`. |
 | Pull a dotfile in | `chezmoi add ~/.foo` (`--template` if it has personal data). |
 | Edit a managed dotfile | `chezmoi edit ~/.foo`, or edit it under `~/.local/share/chezmoi/`. |

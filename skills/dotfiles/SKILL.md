@@ -18,10 +18,9 @@ The argument describes a change the user wants persisted across machines.
 1. **Route** the change to the right file/directory. Common patterns:
    - shell alias → `dot_config/zsh/aliases.zsh`
    - Homebrew brew or cask, or VS Code extension to keep → `.chezmoidata.yaml` (a one-off is just `brew install`, not a dotfiles change)
-   - new personal skill → `skills/<name>/SKILL.md` + `dot_claude/skills/symlink_<name>.tmpl` (contents `{{ .chezmoi.sourceDir }}/skills/<name>`)
-   - new slash command → `commands/<name>.md` + `dot_claude/commands/symlink_<name>.md.tmpl` (contents `{{ .chezmoi.sourceDir }}/commands/<name>.md`)
+   - new personal skill or slash command → `skills/<name>/SKILL.md` + `dot_claude/skills/symlink_<name>.tmpl` (contents `{{ .chezmoi.sourceDir }}/skills/<name>`)
    - new rule (loaded into every Claude session) → `rules/<name>.md` + `dot_claude/rules/symlink_<name>.md.tmpl` (contents `{{ .chezmoi.sourceDir }}/rules/<name>.md`)
-   - retire a managed file, symlink, skill, command or rule → `git rm` its source and add an empty `remove_<target name>` in the same source dir (e.g. `dot_claude/skills/remove_<name>`). Deleting the source alone leaves the old target on every machine.
+   - retire a managed file, symlink, skill or rule → `git rm` its source and add an empty `remove_<target name>` in the same source dir (e.g. `dot_claude/skills/remove_<name>`). Deleting the source alone leaves the old target on every machine.
    - setting in a file the app rewrites itself → `modify_<file>` template that reads `.chezmoi.stdin` and sets only the managed keys (examples: `dot_claude/modify_settings.json`, `private_Library/private_Application Support/private_obsidian/modify_obsidian.json`)
    - secret → `chezmoi edit ~/.claude/secrets/<file>.json` (existing) or `chezmoi add --encrypt ~/.claude/secrets/<file>.json` (new); the source lands at `dot_claude/private_secrets/encrypted_private_<file>.json.age`
    - notes that shouldn't be public (hosts, accounts, other people) → `~/.claude/secrets/<name>-notes.md`, encrypted beside the secrets, with a short public skill or command that reads them. Save an edit with `chezmoi encrypt --output "$(chezmoi source-path <file>)" <file>` (no autoCommit, unlike `chezmoi re-add`), and keep its commit message generic
