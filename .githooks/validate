@@ -16,7 +16,7 @@
 #   6. /bin/bash scripts avoid bash-4 builtins (macOS ships bash 3.2)
 #   7. everything else that can be parsed is: zsh configs (`zsh -n`), plists
 #      (+ Label matches the filename), Python (ast),
-#      the gitconfig, GitHub workflows (jactionlint)
+#      the gitconfig, GitHub workflows (check-jsonschema's own schema)
 #   8. every Claude skill/rule has its ~/.claude symlink stub, skills have usable
 #      frontmatter, and every stub into the repo resolves
 #   9. SHORTCUTS.md matches its `# sc:` tags
@@ -41,7 +41,7 @@ while IFS= read -r t; do
 done < .githooks/tool-versions
 export PATH="$tool_path/usr/bin:/bin:/usr/sbin:/sbin"
 unset GOROOT GOBIN # an activated mise exports them for its own Go version
-for t in chezmoi jq taplo check-jsonschema shellcheck zsh python3 jactionlint go gofmt scc; do
+for t in chezmoi jq taplo check-jsonschema shellcheck zsh python3 go gofmt scc; do
   command -v "$t" >/dev/null 2>&1 || { echo "validate: '$t' isn't among the tools in .githooks/tool-versions or macOS's own"; exit 1; }
 done
 
@@ -273,9 +273,10 @@ done < <(git ls-files '*.py')
 if git config --file "$rendered/dot_gitconfig.tmpl" --list >/dev/null 2>"$err"; then
   ok "gitconfig parses"; else fail "gitconfig: dot_gitconfig.tmpl"; show_err; fi
 
-# GitHub workflows, against the profile and rules in .github/jactionlint.yaml
-# (jactionlint also shellchecks each run: block).
-if jactionlint >"$err" 2>&1; then ok "jactionlint: .github/workflows"; else fail "jactionlint: .github/workflows"; show_err; fi
+# GitHub workflows, against the schema that ships inside check-jsonschema. It
+# doesn't read the shell in run: blocks or the ${{ }} expressions.
+if check-jsonschema --builtin-schema vendor.github-workflows .github/workflows/*.yml >"$err" 2>&1; then
+  ok "schema: .github/workflows"; else fail "schema: .github/workflows"; show_err; fi
 
 # 8. Claude Code skills and rules --------------------------------------------
 # Each lives repo-only and reaches ~/.claude through a symlink stub; forgetting

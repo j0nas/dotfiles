@@ -9,7 +9,7 @@ set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH" # mise, when a GUI app makes the commit
 
 # uv is here because mise installs check-jsonschema with it.
-for command in uv chezmoi jq taplo check-jsonschema shellcheck jactionlint go scc; do
+for command in uv chezmoi jq taplo check-jsonschema shellcheck go scc; do
   tool="$(mise which --plugin "$command")"
   version="$(mise which --version "$command")"
   printf '%s@%s\n' "$tool" "$version"

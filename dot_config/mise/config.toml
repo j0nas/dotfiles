@@ -7,17 +7,13 @@ jq = "latest"  # JSON parsing for shell scripts (e.g. the Claude Code statusline
 # taplo + check-jsonschema power the repo's pre-commit config validation hook
 # (.githooks/pre-commit). taplo schema-checks TOML (starship, mise) and
 # check-jsonschema schema-checks JSON (Claude settings) against the
-# vendored schemas in .githooks/schemas/. jq above does JSON syntax checks.
+# vendored schemas in .githooks/schemas/, and the GitHub workflows. jq above does JSON syntax checks.
 taplo = "latest"
 # uv: the venv/installer for the pipx: tools below. Without it mise's pipx backend
 # falls back to pipx→pip, whose "upgrade shared libraries" step fails now and then.
 uv = "latest"
 "pipx:check-jsonschema" = "latest"  # pipx backend; uv (above) provides the venv
 shellcheck = "latest"  # lints the repo's shell scripts in the pre-commit hook + CI
-# More pre-commit/CI validators (.githooks/validate): jactionlint lints the GitHub
-# workflow and shellchecks its run: blocks (mise's registry deprecated actionlint
-# in favour of this fork).
-jactionlint = "latest"
 # scc: counts code per file (JSON with complexity and generated/minified flags,
 # respects .gitignore) for the codebase-audit skill's baselines. Not a registry
 # short name, hence the aqua backend; tokei and cloc have no prebuilt macOS arm64
