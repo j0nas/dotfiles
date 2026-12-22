@@ -10,13 +10,8 @@ if ! command -v claude &> /dev/null; then
   curl -fsSL https://claude.ai/install.sh | bash
 fi
 
-# Context7 MCP server (up-to-date library docs), on Upstash's hosted endpoint.
-# It used to run locally via `pnpm dlx @upstash/context7-mcp`, which fetched
-# whatever npm had newest at every launch — no pin, no release-age cooldown,
-# unlike everything mise installs. Hosted means no package runs here at all.
-# Anonymous, as before (the local server called the same API without a key);
-# with a key it'd take --header "Authorization: Bearer <key>".
-# Remove-then-add so re-runs are idempotent AND actually re-register when the
-# definition changes here (`claude mcp add` alone errors if it already exists).
-claude mcp remove --scope user context7 2>/dev/null || true
-claude mcp add --scope user --transport http context7 https://mcp.context7.com/mcp || true
+# Retired MCP servers, whose registration outlives the script that made it. Drop
+# a name once every Mac has applied.
+for name in context7 fusion360 solidcraft; do
+  claude mcp remove --scope user "$name" >/dev/null 2>&1 || true
+done

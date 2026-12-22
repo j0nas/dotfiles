@@ -8,6 +8,9 @@
       "Bash(llm-log *)"
     ]
   },
+  "env": {
+    "CLAUDE_CODE_DISABLE_ARTIFACT": "1"
+  },
   "hooks": {
     "SessionStart": [
       {

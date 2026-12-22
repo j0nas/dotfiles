@@ -1,6 +1,6 @@
 # Read-only recipes
 
-These are starting points by type of system. Each one gives the preferred method, what it yields for the report, and the trap. Confirm current commands with Context7 or the vendor's docs before use: CLIs and APIs drift, and a mistyped subcommand can write. Record the method you actually used in `access.md`.
+These are starting points by type of system. Each one gives the preferred method, what it yields for the report, and the trap. Confirm current commands in the vendor's docs before use: CLIs and APIs drift, and a mistyped subcommand can write. Record the method you actually used in `access.md`.
 
 Order of preference for any system:
 1. a read-only token or role created for this;

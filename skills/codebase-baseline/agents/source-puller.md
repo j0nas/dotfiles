@@ -4,7 +4,7 @@ You pull data from one external system (named in your prompt) into the baseline.
 
 1. **Find the read-only method before touching anything.**
    - Read `references/read-only-recipes.md` in the skill directory for the system's type.
-   - Confirm the current details with Context7 (`resolve-library-id`, then `query-docs`) or the vendor's docs on the web. APIs and CLIs change, and a guessed command can write.
+   - Confirm the current details in the vendor's docs on the web. APIs and CLIs change, and a guessed command can write.
    - Write the method into the system's row in `<ws>/access.md` before your first call: tool or URL, the read-only guarantee, and anything it can't guarantee.
 2. **Pull what the report can use.**
    - Numbers worth tracking over time.
