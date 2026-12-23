@@ -1,10 +1,10 @@
 ---
 name: session-end
-description: Close out the session log. Writes this session's entry in each project it changed, finishes every draft other sessions left unfinished, and brings what the session made stale up to date.
+description: Close out the session log. Writes this session's entry in each project it changed, finishes every draft other sessions left unfinished, brings what the session made stale up to date, and commits and pushes its work.
 argument-hint: "[session id of a leftover draft]"
 ---
 
-Close out the session log: this session's entries first, then every draft another session left unfinished, then whatever this session's work made stale.
+Close out the session log: this session's entries first, then every draft another session left unfinished, then whatever this session's work made stale, and last the commits.
 
 Session id given, if any: $ARGUMENTS
 
@@ -43,7 +43,18 @@ A session that ends without this command leaves its draft behind, in any project
    - **Agents logged as running.** One this session started with `claude-quota start` and never ended gets its `end`.
    - **Memory.** A memory file of the project that this session's decisions contradict: update it or delete it, and its line in `MEMORY.md`.
    - **Things left running.** Watchers and monitors this session started, and worktrees whose branches are merged.
-   - **Tasks and the project board.** Each project under `~/Desktop/projects` that got an entry keeps its state in its own `backlog/`, which the board reads. `cd <project> && project-board show` prints it. Bring the tasks up to date with `backlog`: `-s Done --final-summary "…"` on what this session finished, new tasks for what it left, `project-board set --stands` for where the work stands now (naming files and devices) and `--status` when the state changed (active, waiting, paused, idea, live, done, dropped). A folder with no backlog gets one with `project-board init` (`--local` when the repo is public or someone else's). `show` also lists the notes Jonas left for Claude; answer any this session dealt with (the project-board skill). Commit `backlog/` as the project commits its work.
-   - **Tracked files.** A docs page in a repo belongs to the project. Update it only where the project's rules have sessions keep it current, and commit as the project requires. Otherwise name it for the user.
-9. Tell the user: each entry's path and index line, any draft left because its session may still be running, and what was stale, saying which of it you corrected and which needs them.
-10. In T3 Code (a `t3_thread_organize` tool is available, perhaps deferred), settle this thread last: call it with `action: "settle"` and no `threadId`. The settle applies when the turn ends. Skip it when step 9 left something for the user to act on.
+   - **Tasks and the project board.** Each project under `~/Desktop/projects` that got an entry keeps its state in its own `backlog/`, which the board reads. `cd <project> && project-board show` prints it. Bring the tasks up to date with `backlog`: `-s Done --final-summary "…"` on what this session finished, new tasks for what it left, `project-board set --stands` for where the work stands now (naming files and devices) and `--status` when the state changed (active, waiting, paused, idea, live, done, dropped). A folder with no backlog gets one with `project-board init` (`--local` when the repo is public or someone else's). `show` also lists the notes Jonas left for Claude; answer any this session dealt with (the project-board skill).
+   - **Tracked files.** A docs page in a repo belongs to the project. Update it only where the project's rules have sessions keep it current. Otherwise name it for the user.
+
+## Commit and push
+
+9. In each repo this session changed, commit its work and push it, without asking, wherever there is precedent: Jonas has had a session commit and push there before. Most projects have it. The project's CLAUDE.md, its session log or pushed commits from the days of earlier entries show it.
+   - Do it the way it was done before: the same branch or pull request, the project's checks and message style. Where earlier sessions only committed, only commit. A project rule against pushing, or for asking first, still holds.
+   - Stage by name what this session changed, `backlog/` included unless git ignores it. Edits that aren't this session's stay uncommitted.
+   - Then check that the push arrived (`git status -sb`). A failing check or a rejected push gets fixed or reported, never bypassed.
+   - Without precedent, or when the work is unfinished, leave it uncommitted and ask in the report.
+
+## Report
+
+10. Tell the user: each entry's path and index line, any draft left because its session may still be running, what was stale, saying which of it you corrected and which needs them, and what was committed and pushed (repo, hash) or left uncommitted and why.
+11. In T3 Code (a `t3_thread_organize` tool is available, perhaps deferred), settle this thread last: call it with `action: "settle"` and no `threadId`. The settle applies when the turn ends. Skip it when step 10 left something for the user to act on.
