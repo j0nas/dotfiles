@@ -58,6 +58,7 @@ func newServer(a *app, port int) *server {
 	s.mux.HandleFunc("GET /{$}", s.page)
 	s.mux.HandleFunc("GET /api/board", s.board)
 	s.mux.HandleFunc("POST /api/project", s.project)
+	s.mux.HandleFunc("POST /api/projects", s.newProject)
 	s.mux.HandleFunc("POST /api/tasks", s.tasks)
 	return s
 }
@@ -106,13 +107,36 @@ func (s *server) board(w http.ResponseWriter, r *http.Request) {
 // backlog first when it has none, and answers with the project as /api/board
 // shows it.
 func (s *server) project(w http.ResponseWriter, r *http.Request) {
-	var patch map[string]json.RawMessage
+	if patch, ok := readPatch(w, r); ok {
+		s.change(w, r, func(c *config, p place) error { return s.a.patch(p, patch, c.now) })
+	}
+}
+
+// newProject makes the project ?id= names, folder and all, with the fields in the
+// body, and answers with its card.
+func (s *server) newProject(w http.ResponseWriter, r *http.Request) {
+	patch, ok := readPatch(w, r)
+	if !ok {
+		return
+	}
+	id := r.URL.Query().Get("id")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.a.config()
+	if err := s.a.create(c, id, initOptions{}, func(p place) error { return s.a.patch(p, patch, c.now) }); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.writeCard(w, c, id)
+}
+
+func readPatch(w http.ResponseWriter, r *http.Request) (patch map[string]json.RawMessage, ok bool) {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
 	if err := dec.Decode(&patch); err != nil || patch == nil {
 		writeError(w, http.StatusBadRequest, "the body must be a JSON object of fields to set")
-		return
+		return nil, false
 	}
-	s.change(w, r, func(c *config, p place) error { return s.a.patch(p, patch, c.now) })
+	return patch, true
 }
 
 // tasks makes one change to a project's tasks: a taskChange as JSON.

@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -301,12 +302,12 @@ func cleanList(list []string) []string {
 
 type initOptions struct {
 	name, prefix string
+	status       string   // paused when empty
 	local        bool     // keep backlog/ out of the project's git repo
 	folders      []string // for a category's backlog: the folders it covers
 }
 
-// initProject gives a folder a backlog, unless it has one, and a Project.md with
-// status paused.
+// initProject gives a folder a backlog, unless it has one, and a Project.md.
 func (a *app) initProject(c *config, p place, o initOptions) error {
 	if p.tracked {
 		return fmt.Errorf("%s already has %s", p.id, p.backlog(projectDoc))
@@ -345,9 +346,43 @@ func (a *app) initProject(c *config, p place, o initOptions) error {
 	if err != nil {
 		return err
 	}
-	f.setStr("status", "paused")
+	f.setStr("status", firstOf(o.status, "paused"))
 	f.setList("folders", o.folders)
 	return writeAtomic(p.backlog(projectDoc), f.bytes())
+}
+
+// create makes the folder of a new project, <category>/<name>, and starts its
+// backlog, as an idea; fill then says what it is. If any of that fails, the
+// folder is removed again.
+func (a *app) create(c *config, id string, o initOptions, fill func(place) error) error {
+	category, name, _ := strings.Cut(id, "/")
+	_, categories, _, err := c.places()
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(categories, category) {
+		return fmt.Errorf("no category %q in %s: use one of %s, or make its folder first", category, c.root, strings.Join(categories, ", "))
+	}
+	if name == "" || skipName(name) || strings.HasPrefix(name, "-") || strings.ContainsFunc(name, func(r rune) bool { return r == '/' || unicode.IsControl(r) }) {
+		return fmt.Errorf("%q can't be a project folder's name", name)
+	}
+	p := place{id: id, dir: filepath.Join(c.root, category, name)}
+	p.home = p.dir
+	if err := os.Mkdir(p.dir, 0o755); errors.Is(err, os.ErrExist) {
+		return fmt.Errorf("%s already exists", id)
+	} else if err != nil {
+		return err
+	}
+	o.status = "idea"
+	err = a.initProject(c, p, o)
+	if err == nil {
+		p.tracked = true
+		err = fill(p)
+	}
+	if err != nil {
+		return errors.Join(err, os.RemoveAll(p.dir)) // made above, so nothing else is in it
+	}
+	return nil
 }
 
 // excludeFromGit adds a pattern to the repo's info/exclude, which git reads like
@@ -376,8 +411,9 @@ func excludeFromGit(repo, pattern string) error {
 var notLetter = regexp.MustCompile(`[^A-Za-z]+`)
 
 // freePrefix checks the prefix asked for, or makes one of the folder's name:
-// its first word, its initials, then the whole name. Prefixes are unique across
-// projects, so a task id says which project it is in.
+// its first word, its initials, the whole name, then that with the category's
+// before it. Prefixes are unique across projects, so a task id says which project
+// it is in.
 func (c *config) freePrefix(p place, want string) (string, error) {
 	taken := map[string]string{"TASK": "Backlog.md", "DRAFT": "Backlog.md", "DOC": "Backlog.md", "DECISION": "Backlog.md"}
 	list, _, _, err := c.places()
@@ -404,7 +440,9 @@ func (c *config) freePrefix(p place, want string) (string, error) {
 	for _, w := range words {
 		initials += w[:1]
 	}
-	for _, try := range []string{firstOf(words...), initials, strings.Join(words, "")} {
+	whole := strings.Join(words, "")
+	category := notLetter.ReplaceAllString(filepath.Base(filepath.Dir(p.dir)), "")
+	for _, try := range []string{firstOf(words...), initials, whole, category + whole} {
 		if try = strings.ToUpper(try); len(try) >= 2 && taken[try] == "" {
 			return try, nil
 		}

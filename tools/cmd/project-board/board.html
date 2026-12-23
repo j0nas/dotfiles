@@ -166,8 +166,9 @@ svg.i { width: 14px; height: 14px; flex: none; stroke: currentColor; fill: none;
 }
 .col-head h2 { font-size: 13.5px; font-weight: 650; margin: 0; letter-spacing: .005em; }
 .col-head .n { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.col-head .fold { margin-left: auto; color: var(--muted); padding: 2px 4px; border-radius: 5px; border: 0; background: none; display: inline-flex; }
-.col-head .fold:hover { color: var(--ink); background: var(--line); }
+.col-head .fold, .col-head .add { color: var(--muted); padding: 2px 4px; border-radius: 5px; border: 0; background: none; display: inline-flex; }
+.col-head .fold:hover, .col-head .add:hover { color: var(--ink); background: var(--line); }
+.col-head .n { margin-right: auto; }
 .col.inbox .col-head h2 { color: var(--warn); }
 .heat { display: flex; gap: 2px; height: 3px; margin: 0 10px 8px; }
 .heat span { flex: 1 1 0; border-radius: 2px; background: var(--h4); max-width: 28px; }
@@ -238,7 +239,8 @@ svg.i { width: 14px; height: 14px; flex: none; stroke: currentColor; fill: none;
   .col.collapsed { flex: 0 0 40px; min-width: 40px; align-self: stretch; cursor: pointer; }
   .col.collapsed .col-head { flex-direction: column; align-items: center; padding: 10px 0; gap: 10px; height: 100%; }
   .col.collapsed .col-head h2 { writing-mode: vertical-rl; transform: rotate(180deg); }
-  .col.collapsed .col-head .fold { margin: 0; order: -1; }
+  .col.collapsed .col-head .fold { order: -1; }
+  .col.collapsed .col-head .n { margin: 0; }
   body.drawer-open .board { padding-right: 500px; }
 }
 body.dragging-card .col.can-drop { outline: 2px dashed var(--line-strong); outline-offset: -2px; }
@@ -379,6 +381,23 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
 .composer .hint { flex: 1; font-size: 12px; color: var(--muted); }
 .composer .btn { height: 28px; font-size: 12.5px; }
 
+/* New project */
+.new { width: min(440px, calc(100vw - 32px)); padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); box-shadow: var(--shadow); }
+.new::backdrop { background: rgba(20, 16, 28, .45); }
+.new h2 { margin: 0 0 12px; font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
+.new form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.new label { display: grid; gap: 3px; font-size: 12.5px; font-weight: 650; color: var(--muted); min-width: 0; }
+.new .wide { grid-column: 1 / -1; margin: 0; }
+.new input, .new select {
+  width: 100%; height: 34px; padding: 0 9px; border: 1px solid var(--line-strong); border-radius: 7px;
+  background: var(--card); color: var(--ink); font-size: 14px; font-weight: 400;
+}
+.new input::placeholder { color: var(--muted); }
+.new input:focus, .new select:focus { outline: none; border-color: var(--accent-ink); box-shadow: 0 0 0 3px var(--accent-soft); }
+.new .where { font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+.new .where.bad { color: var(--bad); }
+.new .row { display: flex; justify-content: flex-end; gap: 6px; }
+
 .state { padding: 60px 16px; text-align: center; color: var(--muted); max-width: 520px; margin: 0 auto; }
 .state h2 { color: var(--ink); font-size: 16px; margin: 0 0 6px; }
 .state code { font: 12.5px var(--mono); background: var(--well); padding: 1px 5px; border-radius: 4px; }
@@ -398,7 +417,7 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
   .bar { gap: 8px 10px; }
   .bar h1 { order: 0; }
   .bar .spacer { order: 1; }
-  .bar #refresh { order: 2; }
+  .bar #add, .bar #refresh { order: 2; }
   .search { order: 4; flex: 1 1 100%; }
   .cats { order: 5; flex: 1 1 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; }
   .cats::-webkit-scrollbar, .attn-group::-webkit-scrollbar { display: none; }
@@ -428,6 +447,7 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
     <label class="toggle"><input type="checkbox" id="showHidden"> Show hidden</label>
     <span class="spacer"></span>
     <span class="meta" id="meta"></span>
+    <button class="btn live-only" id="add" type="button" title="Make a project folder and its card">New project</button>
     <button class="btn live-only" id="refresh" type="button" title="Scan the project folders again">Refresh</button>
   </div>
   <div class="banner" id="banner" hidden></div>
@@ -435,6 +455,7 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
 </header>
 <main class="board" id="board" aria-live="polite"><div class="state">Scanning projects…</div></main>
 <aside class="drawer" id="drawer" aria-labelledby="d-name" aria-hidden="true"></aside>
+<dialog class="new" id="new" aria-labelledby="new-title"></dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script id="board-data" type="application/json">null</script>
 <script>
@@ -474,6 +495,7 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
     alert: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17.2v.1"/>',
     pin: '<path d="M9 4h6l-1 6 4 3v2H6v-2l4-3z"/><path d="M12 15v5"/>',
     x: '<path d="M6 6l12 12M18 6L6 18"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
     chev: '<path d="M9 6l6 6-6 6"/>',
     chevd: '<path d="M6 9l6 6 6-6"/>',
     link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
@@ -845,6 +867,10 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
     };
     var head = h('div', { class: 'col-head' + (collapsed ? ' toggleable' : ''), title: c.hint || '', onclick: collapsed ? toggle : null },
       h('h2', null, c.label), h('span', { class: 'n', text: count }),
+      S.mode === 'live' && c.id !== 'inbox' && !collapsed ? h('button', {
+        class: 'add', type: 'button', title: 'New project in ' + c.label, 'aria-label': 'New project in ' + c.label,
+        onclick: function () { openNew(c.id); }
+      }, icon('plus')) : null,
       h('button', {
         class: 'fold', type: 'button', 'aria-expanded': collapsed ? 'false' : 'true',
         'aria-label': (collapsed ? 'Expand ' : 'Collapse ') + c.label,
@@ -954,6 +980,63 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
       save(id, { status: status });
       toast((p.name || id) + ' moved to ' + statusLabel(status));
     });
+  }
+
+  /* ---------- new project ---------- */
+  /* A card is a folder, so a new one makes <category>/<folder>. The folder's name comes from the project's. */
+  function folderName(name) {
+    return name.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}.]+/gu, '-').replace(/^[-.]+|[-.]+$/g, '');
+  }
+
+  function openNew(status) {
+    var d = $('#new'), cats = (S.data && S.data.categories) || [];
+    if (S.mode !== 'live' || d.open) return;
+    if (!cats.length) { toast('Make a category folder in ' + ((S.data && S.data.root) || 'the projects folder') + ' first, then refresh.', 'error'); return; }
+    var name = h('input', { type: 'text', autocomplete: 'off', placeholder: 'Garden shed' });
+    var cat = h('select', null, cats.map(function (c) { return h('option', { value: c, text: c }); }));
+    var last = S.cats.size === 1 ? Array.from(S.cats)[0] : store('newCat');
+    if (cats.indexOf(last) >= 0) cat.value = last;
+    var stat = h('select', null, statuses().map(function (s) { return h('option', { value: s.id, text: s.label, title: s.hint || '' }); }));
+    stat.value = status || 'idea';
+    var summary = h('input', { type: 'text', autocomplete: 'off', placeholder: 'One line: what this project is', maxlength: LIMITS.summary });
+    var where = h('p', { class: 'where wide', 'aria-live': 'polite' });
+    var create = h('button', { class: 'btn primary', type: 'submit' }, 'Create');
+    var id = function () { var f = folderName(name.value); return f && cat.value + '/' + f; };
+    var sync = function () {
+      var taken = id() && byId(id());
+      where.className = 'where wide' + (taken ? ' bad' : '');
+      where.textContent = taken ? id() + ' is on the board already.' : 'Makes the folder ' + (id() || cat.value + '/…') + ' with an empty backlog.';
+      create.disabled = !id() || !!taken;
+    };
+    name.addEventListener('input', sync);
+    cat.addEventListener('change', sync);
+    var form = h('form', { onsubmit: function (e) {
+      e.preventDefault();
+      if (create.disabled) return;
+      var pid = id(), label = name.value.trim();
+      create.disabled = true; create.textContent = 'Creating…';
+      postJSON('/api/projects?id=' + encodeURIComponent(pid), { name: label, status: stat.value, summary: summary.value.trim() }).then(function (p) {
+        store('newCat', cat.value);
+        if (byId(pid)) replaceCard(pid, p); else S.data.projects.push(p);
+        S.collapsed[p.status] = false; store('collapsed', S.collapsed);
+        d.close();
+        render(); openDrawer(pid);
+        toast(label + ' is on the board');
+      }).catch(function (e) {
+        sync();
+        where.className = 'where wide bad'; where.textContent = 'Not created: ' + e.message;
+      }).finally(function () { create.textContent = 'Create'; });
+    } },
+      h('label', { class: 'wide' }, 'Name', name),
+      h('label', null, 'Category', cat), h('label', null, 'Status', stat),
+      h('label', { class: 'wide' }, 'What it is', summary),
+      where,
+      h('div', { class: 'row wide' }, h('button', { class: 'btn quiet', type: 'button', onclick: function () { d.close(); } }, 'Cancel'), create));
+    d.textContent = '';
+    d.append(h('h2', { id: 'new-title', text: 'New project' }), form);
+    sync();
+    d.showModal();
+    name.focus();
   }
 
   /* ---------- drawer ---------- */
@@ -1474,8 +1557,10 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
   });
   $('#showHidden').addEventListener('change', function (e) { S.showHidden = e.target.checked; store('showHidden', S.showHidden); render(); });
   $('#refresh').addEventListener('click', function () { refresh(false); });
+  $('#add').addEventListener('click', function () { openNew(); });
 
   document.addEventListener('keydown', function (e) {
+    if ($('#new').open) return; // the dialog closes itself on Esc
     var t = e.target, typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
     if (e.key === '/' && !typing && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); q.focus(); q.select(); }
     else if (e.key === 'Escape' && S.openId) { e.preventDefault(); closeDrawer(); }

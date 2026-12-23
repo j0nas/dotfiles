@@ -900,6 +900,48 @@ func TestInit(t *testing.T) {
 	}
 }
 
+func TestNew(t *testing.T) {
+	f := newFixture(t)
+	f.track("home/shed", "shed", "status: idea\n", "")
+	mkdir(t, filepath.Join(f.root, "garden")) // a category with nothing in it yet
+
+	f.mustRun(f.root, "new", "garden/shed", "--name", "Garden shed", "--summary", "Tools")
+	if cd := f.board().card(t, "garden/shed"); cd.Status != "idea" || cd.Name != "Garden shed" || cd.Summary != "Tools" || cd.Prefix != "GARDENSHED" { // SHED is taken
+		t.Errorf("after new: %+v", cd)
+	}
+	f.mustRun(f.root, "new", "garden/2048", "--status", "active", "--prefix", "tiles")
+	if cd := f.board().card(t, "garden/2048"); cd.Status != "active" || cd.Prefix != "TILES" {
+		t.Errorf("after new with options: %+v", cd)
+	}
+
+	keep := filepath.Join(f.root, "home/shed/backlog/config.yml")
+	for _, args := range [][]string{
+		{"new"},
+		{"new", "shed"},
+		{"new", "home/shed"}, // there already
+		{"new", "attic/shed"},
+		{"new", "../shed"},
+		{"new", "home/.."},
+		{"new", "home/.hidden"},
+		{"new", "home/backlog"},
+		{"new", "home/a/b"},
+		{"new", "home/lamp", "--status", "nope"},
+		{"new", "home/lamp", "--prefix", "shed"},
+	} {
+		if _, _, code := f.run(f.root, args...); code == 0 {
+			t.Errorf("%v succeeded", args)
+		}
+	}
+	if !exists(keep) {
+		t.Error("a refused new removed an existing project")
+	}
+	for _, id := range []string{"home/lamp", "home/a", "attic", "../shed"} {
+		if exists(filepath.Join(f.root, id)) {
+			t.Errorf("a refused new left %s", id)
+		}
+	}
+}
+
 func TestValidate(t *testing.T) {
 	f := newFixture(t)
 	f.track("code/a", "same", "status: active\nsummary: '"+strings.Repeat("x", 121)+"'\n", "")
@@ -1019,6 +1061,11 @@ func TestHTTPAPI(t *testing.T) {
 		t.Errorf("POST starting a backlog = %d %v", code, m)
 	}
 
+	code, m = do("POST", "/api/projects?id=code/lamp", `{"name": "lamp", "status": "active", "summary": "A lamp"}`, own)
+	if code != 200 || m["id"] != "code/lamp" || m["status"] != "active" || m["summary"] != "A lamp" || m["untracked"] != false {
+		t.Errorf("POST a new project = %d %v", code, m)
+	}
+
 	for body, want := range map[string]string{
 		`{"op": "add", "text": " Buy\nscrews "}`:                          "task create -- Buy screws",
 		`{"op": "note", "text": "Look here"}`:                             "task create -l note -d Look here -- Look here",
@@ -1055,6 +1102,10 @@ func TestHTTPAPI(t *testing.T) {
 		{"no id", "/api/project", `{}`, nil, 400},
 		{"unknown project", "/api/project?id=code/zzz", `{"status": "idea"}`, nil, 404},
 		{"path escape", "/api/project?id=../../etc", `{"status": "idea"}`, nil, 404},
+		{"new over an old one", "/api/projects?id=code/a", `{"status": "idea"}`, nil, 400},
+		{"new, bad status", "/api/projects?id=code/new", `{"status": "nope"}`, nil, 400},
+		{"new outside the root", "/api/projects?id=../new", `{}`, nil, 400},
+		{"new, foreign origin", "/api/projects?id=code/new", `{}`, map[string]string{"Origin": "http://evil.example"}, 403},
 		{"foreign origin", "/api/project?id=code/a", `{"status": "done"}`, map[string]string{"Origin": "http://evil.example"}, 403},
 		{"rebound host", "/api/project?id=code/a", `{"status": "done"}`, map[string]string{"Host": "evil.example:7777", "Origin": "http://evil.example:7777"}, 403},
 		{"unknown op", "/api/tasks?id=code/a", `{"op": "burn", "task": "A-1"}`, nil, 400},
@@ -1068,6 +1119,10 @@ func TestHTTPAPI(t *testing.T) {
 			t.Errorf("%s: %d %v, want %d with an error", tc.name, code, m, tc.want)
 		}
 	}
+	if exists(filepath.Join(f.root, "code/new")) {
+		t.Error("a refused new project left its folder")
+	}
+	f.calls = slices.DeleteFunc(f.calls, func(c string) bool { return strings.HasPrefix(c, "code/new: ") })
 	if len(f.calls) > 0 || read(t, filepath.Join(f.root, "code/a/backlog/docs/Project.md")) != before {
 		t.Errorf("a refused POST changed something: %q", f.calls)
 	}
@@ -1145,6 +1200,10 @@ func TestRealBacklog(t *testing.T) {
 		}
 	}
 	do("init", "--summary", "The shed: tools & paint", "--status", "active")
+	do("new", "home/skur", "--name", "Skur: \"den blå\"")
+	if cd := f.board().card(t, "home/skur"); cd.Name != "Skur: \"den blå\"" || cd.Status != "idea" || cd.Prefix != "SKUR" {
+		t.Errorf("new with the real CLI: %+v", cd)
+	}
 	change := func(ch taskChange) {
 		t.Helper()
 		p, err := a.find(a.config(), "")

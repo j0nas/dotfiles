@@ -52,6 +52,10 @@ and Obsidian tasks are scanned fresh every time.
                          for a public repo or someone else's. --folders is for a
                          category that is one repo with one backlog (mtg): the
                          folders it covers, the project's own first
+  project-board new CATEGORY/NAME [--prefix P] [any option of set]
+                         make the folder of a new project and start tracking it
+                         (status idea unless given), as the board's New project
+                         button does
   project-board set [ID|PATH] [--status S] [--summary T] [--stands T] [--name T]
                     [--tag T] [--link NAME=URL] [--related ID]
                     [--pin|--unpin] [--hide|--unhide]
@@ -149,6 +153,8 @@ func (a *app) run(args []string) int {
 			err = a.validate(args)
 		case "init":
 			err = a.init(args)
+		case "new":
+			err = a.newProject(args)
 		case "notes":
 			err = a.notes(args)
 		case "note":
@@ -660,7 +666,7 @@ type listFlag []string
 func (l *listFlag) String() string     { return strings.Join(*l, ", ") }
 func (l *listFlag) Set(v string) error { *l = append(*l, v); return nil }
 
-// fieldFlags are the flags of set and init that change Project.md.
+// fieldFlags are the flags of set, init and new that change Project.md.
 type fieldFlags struct {
 	fs                       *flag.FlagSet
 	str                      map[string]*string
@@ -812,6 +818,29 @@ func (a *app) init(args []string) error {
 		fmt.Fprintf(a.stdout, "backlog/ will be committed with the repo (%s); if that is public or not yours, add /backlog/ to .git/info/exclude\n", httpsRemote(remote))
 	}
 	return nil
+}
+
+// newProject is `new CATEGORY/NAME`.
+func (a *app) newProject(args []string) error {
+	fs := a.flags("new")
+	ff := newFieldFlags(fs)
+	prefix := fs.String("prefix", "", "task prefix")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return errors.New("new: give CATEGORY/NAME, and quote text values")
+	}
+	c := a.config()
+	id := pos[0]
+	return a.create(c, id, initOptions{name: *ff.str["name"], prefix: *prefix}, func(p place) error {
+		if err := a.apply(c, p, ff, "created"); err != nil {
+			return err
+		}
+		fmt.Fprintf(a.stdout, "tasks %s-1 and up in %s\n", readSettings(p.backlog()).prefix, p.backlog("tasks"))
+		return nil
+	})
 }
 
 const maxShown = 15 // tasks show prints
