@@ -12,11 +12,11 @@ From a card's drawer, under "Notes for Claude", Jonas leaves notes. Each is a ta
 ## The routine
 
 1. `project-board notes` lists the queue by project, each note with its task id, the replies so far and the folder to run `backlog` in. Nothing queued: say so and stop. A note marked `asked` waits for Jonas, so leave it.
-2. For each project, `project-board show <project>` prints the card, its tasks and its scanned facts (docs, git, session log, vault note). Then read what the note touches: the files the tasks and links name, the latest session log entry, and the vault note in Jonas' vault in iCloud, which the obsidian-gtd skill describes.
+2. For each project, `project-board show <project>` prints the card, its tasks and its scanned facts (docs, git, session log, vault note). Then read what the note touches: the files the tasks and links name, the latest session log entry, and the vault note, if it links one. Most of those are archived: the board is the only home for projects, and the obsidian-gtd skill says what stays in the vault.
 3. Do what each note asks:
    - **Tasks**: create, edit, finish or archive them with `backlog`. A title is one concrete action; the description says why and where to start, naming files and devices. Archive or finish the tasks the note settles, in any project. When nothing follows from what you know, add no task rather than make one up: the board then marks the card as having none ready, which prompts Jonas better than a placeholder does.
    - **The card**: `project-board set <id>` with `--status`, `--stands`, `--summary`, `--tag` or `--link`. A project moving to done (finished, nothing left) or dropped (abandoned or superseded) has no open tasks left behind.
-   - **The project's documents**: edit the file where the information belongs (README, HANDOFF, the vault note), in its voice and structure.
+   - **The project's documents**: edit the file where the information belongs (README, HANDOFF), in its voice and structure.
    - **Work beyond that** (code, a print, a purchase, a message to someone) waits for a session of its own: write it down as a task, and say so in the answer. Do it in this pass only when the note asks for it now, and then as any task in that project, following its CLAUDE.md.
    - Turn a note's relative dates ("next week", "on Friday"), counted from when it was written, into absolute ones, and a real deadline into `--due-date`.
    - A note with replies is a conversation. Read it in order; the latest reply from Jonas ("You") is what to act on.

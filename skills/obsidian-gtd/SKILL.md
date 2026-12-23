@@ -11,6 +11,15 @@ This skill is tailored to **Jonas's specific setup** — not a generic GTD engin
 
 **This file is the only source of truth for conventions.** There is no conventions or how-to note in the vault (Jonas deleted them as noise, 2026-09-15). When a convention changes, update this file. It is public, so it holds the rules and never what the vault contains: list the vault for the actual notes, projects and people, and keep examples here invented.
 
+## What goes where: vault or project board
+
+Since 2026-12-23 the project board (`project-board`, the project-board skill) is the only home for **projects**: anything that is code or could become it, and anything Claude can help build, such as 3D prints, laser cuts and electronics. Each project is a folder under `~/Desktop/projects` with its tasks in `backlog/`. The vault keeps notes, reference, loose ideas and **mundane TODOs**: the house, errands, admin, gifts, people.
+
+- Test: would a Claude session in a project folder move this forward? Then it's the board's. Otherwise it's the vault's.
+- A task lives in one place. A vault note may name a card in plain text (`3d/bookshelf`), never copy its tasks.
+- File to the board with `backlog task create "Title" -d "Why, and where to start"` in the project's folder (label `owner` when it's Jonas's to do); search first with `backlog search`. A new project: `project-board new CATEGORY/NAME --summary "…"`, with longer text in the folder's README.
+- The board is only on this Mac. The phone sees the vault only, so capture still goes to `Inbox.md`.
+
 ## The vault
 
 **Location:** `~/Library/Mobile Documents/iCloud~md~obsidian/Documents/Jonas' vault`
@@ -22,8 +31,8 @@ Synced via iCloud between devices. Do NOT open the parent `iCloud~md~obsidian/` 
 | Path                      | What lives here                                                                                                                                                        |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Inbox.md`                | Single capture file at vault root. Everything new lands here first. Processed during Weekly Review. Obsidian opens it on launch (core setting "Default file to open", `openBehavior: file:Inbox.md` in `.obsidian/app.json`, which iCloud syncs to every device). |
-| `Projects/`               | Active projects. One note per project. Tasks live inside the project note.                                                                                             |
-| `Someday-Maybe/`          | Exactly five topic notes: `Software ideas.md`, `Making ideas.md`, `Reading & learning.md`, `Life ideas.md`, `Questions.md`. Ideas are bullets or `##` sections inside these. An idea earns its own file only once it outgrows one section or ~10 lines — then it becomes a project. |
+| `Projects/`               | Areas and undertakings with mundane tasks (the house, admin, finance, gifts). One note each, tasks inside. Projects with a folder are on the project board instead. |
+| `Someday-Maybe/`          | Exactly five topic notes: `Software ideas.md`, `Making ideas.md`, `Reading & learning.md`, `Life ideas.md`, `Questions.md`. Ideas are bullets or `##` sections inside these. An idea that outgrows its section or ~10 lines, or that Jonas wants to start on, becomes a card on the project board and leaves the note. |
 | `Archive/`                | Completed projects. Move notes here when done — don't delete.                                                                                                          |
 | `Life/`                   | Personal reference notes, no tasks.                                                                                                                                    |
 | `Tech/`                   | Technical reference, no tasks.                                                                                                                                         |
@@ -62,21 +71,11 @@ The distinction is load-bearing. Only use checkboxes when the thing should be in
 
 ### Project links
 
-A note tied to things outside the vault lists them as Obsidian properties (frontmatter), using only the keys that apply:
+A project's links (Fusion document, artifact, repo) go on its card: `project-board set ID --link NAME=URL`. An Inbox item with a `claude --resume <id>` or a path belongs to a project: find the session's folder under `~/.claude/projects/` (the folder name is the cwd with `/` → `-`), and put the command in a task there.
 
-```yaml
----
-folder: ~/Desktop/projects/home/bookshelf              # project folder; claude --resume must run here
-fusion: Bookshelf (Admin Project)                      # Fusion document and its project
-artifacts:                                             # claude.ai artifact links
-  - https://claude.ai/artifact/...
-sessions:                                              # Claude Code session ids, newest first
-  - 00000000-0000-0000-0000-000000000000
-repo: https://github.com/j0nas/...                     # git remote
----
-```
+Notes in `Archive/` may still have `folder`, `sessions` and similar properties from when the vault held projects. Leave them.
 
-The folder links back: its `CLAUDE.md` names the vault note and tells the session to tick off what's done, keep the top open task the real next step, and add its session id to `sessions` (newest first). Create the `CLAUDE.md` if the folder has none. When an Inbox item carries a `claude --resume <id>` or a path, it belongs in these properties, not in the task text: find the session's folder under `~/.claude/projects/` (the folder name is the cwd with `/` → `-`). Notes made before 2026-10-23 get their properties during Weekly Review as they come up.
+### Examples
 
 Examples (Norwegian and English both fine — mix is normal):
 
@@ -153,23 +152,24 @@ What is it?
     ├─ Hard deadline              → add with 📅 YYYY-MM-DD (real consequence)
     ├─ Soft target date           → add with ⏳ YYYY-MM-DD (no real consequence)
     ├─ Single concrete step       → add as - [ ] to the right project note
-    └─ Multi-step initiative      → create a new Projects/<name>.md, put first task inside
+    ├─ Code, a print, a build     → PROJECT BOARD: a task on its card, or a new card
+    └─ Other multi-step initiative → create a new Projects/<name>.md, put first task inside
 ```
 
 ### Filing rules (where does it go?)
 
 - **House / home repair / rooms** → the house project note, under the right room section
-- **3D printing / filament / maker stuff** → the matching note in `Projects/`
+- **Code, 3D printing, laser, electronics, Claude tools** → the project board: the matching card, or a new one
 - **MtG** → `MtG/MtG.md`
 - **Work / client** → that client's folder
 - **Personal admin (haircut, dentist, bills)** → either a general life-admin project note, or create one
-- **Ideas / "wouldn't it be cool if"** → plain bullet in the matching Someday-Maybe topic note (Software / Making / Reading & learning / Life / Questions). Never create a new Someday-Maybe file for a single idea.
+- **Ideas / "wouldn't it be cool if"** (software and making too, until Jonas wants to start) → plain bullet in the matching Someday-Maybe topic note (Software / Making / Reading & learning / Life / Questions). Never create a new Someday-Maybe file for a single idea.
 - **Items with a real deadline** → add `📅 YYYY-MM-DD` (Dashboard "Overdue (real deadlines)")
 - **Items with a soft target date** → add `⏳ YYYY-MM-DD` instead (Dashboard "Should have started")
 - **Things to raise with a specific person** → add `#agenda` — do NOT use `#waiting-for` (different state)
 - **Blocked on someone else's action** → add `#waiting-for`
 - **Imported dumps** (Google Keep, Trello, Sheets) → same rules; skip anything tagged "done" or "won't do"
-- **Item tied to code, a Fusion doc, an artifact or a Claude session** → the links go in the project note's properties, with a back-link in the folder's `CLAUDE.md` (see "Project links")
+- **Item tied to code, a Fusion doc, an artifact or a Claude session** → the project board (see "Project links")
 
 When a target note doesn't obviously exist, propose creating one: `→ New project note Projects/Summer trip.md? Or add to Someday-Maybe/?`
 
@@ -192,7 +192,8 @@ For each item in `Inbox.md`:
 - `ref` / `reference` — file to Life/ or relevant ref folder
 - `waiting` — it's delegated; ask "waiting on whom?"
 - `agenda` — needs to be raised; ask "with whom?"
-- `project` — multi-step; ask for project name + first task
+- `project` — multi-step; ask for project name + first task (a card on the board if it passes the test above, else a note)
+- `board` — file it on the project board
 - `skip` — **refuse**. "Processing means deciding. What is it?"
 - `stop` / `pause` — save position (note which item), offer to resume
 
@@ -225,8 +226,8 @@ Current sections in that file (keep in sync if the file changes):
 
 1. **Process Inbox** → run Process mode on `Inbox.md`. Empty his head — ask if anything is floating around to capture.
 2. **Check Dashboard** → walk `Dashboard.md` sections: Overdue (real deadlines), Should have started, Due this week, Waiting for, Agenda. Flag anything that needs attention. Offer to add/update `📅` / `⏳` dates.
-3. **Scan active projects** → walk through `Projects/` notes. For each: does it have a clear next action? Does it have its project-link properties, if it's tied to a folder, Fusion doc or session? If done, archive it using the Obsidian CLI's `move` command — it rewrites inbound wikilinks, where a filesystem `mv` would silently break every `[[<name>]]` reference. `obsidian help move` has the syntax. If the CLI errors, stop and ask Jonas rather than falling back to filesystem `mv`. Tag actively-worked items with `#doing`.
-4. **Review Someday-Maybe** → skim `Someday-Maybe/`. Activate anything ready using the Obsidian CLI's `move` command (same reason and same stop-and-ask rule as step 3). Capture new ideas.
+3. **Scan active projects** → first the board: `project-board questions` for what waits on an answer, and `project-board list` for active projects without a next task. Then the `Projects/` notes. For each: does it have a clear next action? If done, archive it using the Obsidian CLI's `move` command — it rewrites inbound wikilinks, where a filesystem `mv` would silently break every `[[<name>]]` reference. `obsidian help move` has the syntax. If the CLI errors, stop and ask Jonas rather than falling back to filesystem `mv`. Tag actively-worked items with `#doing`.
+4. **Review Someday-Maybe** → skim `Someday-Maybe/`. Activate anything ready: a card on the project board, or a task in a `Projects/` note. Capture new ideas.
 
 At the end, confirm: Inbox is zero, Dashboard is clean, every active project has a next action.
 
@@ -238,7 +239,7 @@ Target duration: 15-20 min (per his checklist). If it's drifting past 40, someth
 
 "What should I work on?"
 
-1. Read `Dashboard.md` — it already has the Tasks-plugin queries for Next actions / Pick one now / Overdue (real deadlines) / Should have started / Due this week / Due later / Waiting for / Agenda / In progress. Trust the queries; don't duplicate their logic.
+1. Read `Dashboard.md` — it already has the Tasks-plugin queries for Next actions / Pick one now / Overdue (real deadlines) / Should have started / Due this week / Due later / Waiting for / Agenda / In progress. Trust the queries; don't duplicate their logic. For work on projects, `project-board list` has each active project's next task.
 2. Ask one orienting question if you can't infer: available time? energy level?
 3. Surface 1-3 candidates from the Dashboard sections with brief project context. Weight real overdue highest, then due-this-week, then should-have-started, then in-progress.
 4. Don't pick for him — he knows his priorities better than you.
@@ -292,7 +293,7 @@ Every decision in this skill should trace to one of these:
 - **Tasks are physical.** If you can't visualize starting it in 5 seconds, it's too vague.
 - **Weekly Review is the habit.** 15-20 min is the budget. The checklist lives in `Weekly Review.md` — defend that file.
 - **Every active project has a next action.** A project without one is a wish. Catch these during WR.
-- **One vault, no parallel systems.** If Jonas mentions Trello, Keep, Sheets etc. → one-time import into the right folder, then close the source.
+- **Two places, one line between them.** Projects on the board, everything else in the vault, nothing in both. If Jonas mentions Trello, Keep, Sheets etc. → one-time import into the right folder, then close the source.
 - **Do the organizing; let him decide.** You are the system. He is the operator.
 - **Conventions evolve.** The system is young. If a rule doesn't work after a few cycles, propose a change and update this file — don't rigidly defend the current shape.
 
