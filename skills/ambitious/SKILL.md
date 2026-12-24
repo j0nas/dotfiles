@@ -32,7 +32,7 @@ Starting this is the go-ahead, so work without asking for permission at each ste
 
 - **How many**: one is often enough. At most three at once, fewer if they build on the same machine; seven at once took 44% of a 5-hour window in 40 minutes.
 - **Brief** each with [brief.md](brief.md). Its fixed parts carry the attitude, so keep them. Point at files instead of retelling them, and never claim a measurement or an expert's opinion that doesn't exist: the brief says "as if", and means it.
-- **Model**: the strongest Opus at `xhigh` where the design is decided. Once the design stands and the rest is building and finishing, start again with an empty context on Sonnet at `high`, for about a third of the price per token.
+- **Model**: the strongest Opus at `xhigh` where the design is decided. Never `max`, however ambitious the task: it often does worse. Once the design stands and the rest is building and finishing, start again with an empty context on Sonnet at `high`, for about a third of the price per token.
 - **Cost**: load `/quota-pacing` first, where it exists, and log each agent. An `xhigh` one takes 20 to 40 points of a 5-hour window over some hours.
 - **Own worktree each** (in T3 Code: `delegate_task` with `isolation: "worktree"`), merging the main branch at every step.
 - **Contexts**: at 120,000 to 150,000 tokens the agent writes its state into its notes, commits, and starts again empty. Most of what long agents cost is their own context, read again with each answer. Near a quota limit all of them do the same and stop, before the limit cuts them off.
