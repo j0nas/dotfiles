@@ -15,13 +15,20 @@ Check the limits that matter most. A number an earlier model wrote down with con
 
 ## 2. The bar
 
-Look up the best examples there are of this kind of thing, in its own field and in one other, and say what makes them good. Then write three to six criteria that somebody else could check, at least one of which sounds delusional: half the parts, no manual, done in one step, a stranger gets it right the first time, an expert in the field takes it for the work of the best studio they know. "Cleaner" and "more modern" are not criteria.
+Look up the best examples there are of this kind of thing, in its own field and in one other, and say what makes them good. Then write three to six criteria that somebody else could check, at least one of which sounds delusional: half the parts, no manual, done in one step, a stranger gets it right the first time.
+
+- "Cleaner" and "more modern" are not criteria, and neither is praise like "museum quality" or "world class": in Anthropic's trials such a phrase drew the designs towards one look. Say what one would see or count.
+- Weigh most what models do poorly by themselves (a new idea, character, a whole that hangs together), least what they do anyway (it works, it is tidy). Name the marks of the generic answer in this field, and count them against a design.
+- Give each criterion a floor. Below any one floor the whole fails, however good the rest is.
+- Settle how each will be checked before anything is built: the builder proposes, the critic objects.
 
 ## 3. Three designs
 
 Three designs that differ in their idea, made by agents (or passes) that get the page and the bar but **not the old solution**. Ask one of them what it would take for most of the thing not to be needed at all.
 
-Bring them to the same level, far enough to be looked at: a render, a clickable page, a sample chapter, the interface with a caller. Hold them against the criteria, with the old version in the row beside them, and hunt for the reason each would fail in use. Take the best and what the others did better.
+This step is for a thing whose idea is in question. Where the idea is right and only the making was poor, one design will do.
+
+Bring them to the same level, far enough to be looked at: a render, a clickable page, a sample chapter, the interface with a caller. Hold them against the criteria, with the old version in the row beside them, and hunt for the reason each would fail in use. The judge writes down how it will score before it sees them, and reads or tries each one fully. Then choose one as the base and graft on what the others did better; don't take a vote or an average. Only now let the designers see the old version, once, for what it did better than theirs.
 
 Where taste or customers decide, the user picks, from pictures or the real thing. Otherwise pick by the criteria, say why in two lines, and go on.
 
@@ -32,9 +39,12 @@ Build the new one beside the old one, complete with its dull parts: errors, edge
 ## 5. Judge, and go round again
 
 - Look at the real thing at real size in real use, not at the code or the description of it.
-- Give it to a critic with an empty context that knows the page and the bar and hasn't seen how it was made. Ask for the biggest thing between this and the bar, and what an expert would be embarrassed by. Mend that first. Again, with a new critic.
+- Give it to a critic with an empty context that knows the page and the bar and hasn't seen how it was made. It has to use the thing, corners included, and write down what it finds before it gives any verdict. Ask for the biggest thing between this and the bar, and what an expert would be embarrassed by. Mend that first. Again, with a new critic.
+- Critics are too kind: left alone they find a real fault and then talk themselves out of it. Show each one two or three examples with the scores they deserve (the old version is one), and tell it that a fault it names stays a fault. Read its first report yourself; where it judges otherwise than you or the user would, mend its brief before going on.
+- After each round decide: refine while the scores rise, change direction when they stall. Keep every version, since the best is sometimes one from the middle. Anthropic took five to fifteen rounds for a web page; after five, say whether the next one would still pay.
+- Say what the critic can't sense, such as sound, touch, strength or wear, and leave that to a test in the world or to the user.
 - Hold old and new side by side for a judge who isn't told which is which. If the old one wins anywhere, find out why.
-- Stop when the criteria are met and a new critic finds only trifles. If a round moves nothing, the idea is the limit: go back to step 3 with what was learned.
+- Stop when the criteria are met and a new critic finds only trifles. If two rounds move nothing, the idea is the limit: name the assumption they shared, test it, and go back to step 3 with the answer.
 
 Test what can be tested, and say what only the world can: a print, a customer, a week of use. Give the user that list, shortest test first.
 

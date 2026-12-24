@@ -13,8 +13,19 @@ Whatever it is used on:
 1. **Set a bar that sounds delusional**, and make it checkable. If you are sure you can reach it, it is too low.
 2. **Start from the purpose.** What exists now is evidence of what is needed and what went wrong. It is not the starting point.
 3. **Differ in the idea before polishing one.** Three ways that could reach the bar, one of them from nothing.
-4. **Judge the real thing with fresh eyes**, used the way it will be used, and go on until the bar is met. The first version that works is the halfway point.
-5. **Prove it.** Nothing that had to keep working broke, and what went wrong on the way can't go wrong again.
+4. **Judge the real thing with fresh eyes**, used the way it will be used, and go on until the bar is met. Whoever made it doesn't judge it. The first version that works is the halfway point.
+5. **Prove it, and take away.** Nothing that had to keep working broke, what went wrong on the way can't go wrong again, and what the new one makes needless is gone.
+
+## Deeper, not bigger
+
+Before planning or briefing, answer these in a few lines each; the answers go into the page or the brief. (From Felix Rieseberg's [tutorial on ambition](https://felixrieseberg.com/how-to-be-more-ambitious-a-tutorial-for-humans-with-models).)
+
+- **Up**: what does the user want to happen after this is done? Would something else get them there better?
+- **Down**: what would a leading professional do here that nobody asked for? Which methods and tools, by name, and what is the rawest material to work from (the data, the measurements, the thing itself, not a summary)?
+- **Across**: say the job as a verb instead of a noun, and see who else does that for a living. A review is getting busy people to believe a story about cause and effect.
+- **Proof**: what outside the model would show that the result is right?
+
+Ask for what an expert does, never for the voice of one: told to be a professional, a model often changes its vocabulary and keeps its method.
 
 ## Which way
 
@@ -36,3 +47,9 @@ Starting this is the go-ahead, so work without asking for permission at each ste
 - **Cost**: load `/quota-pacing` first, where it exists, and log each agent. An `xhigh` one takes 20 to 40 points of a 5-hour window over some hours.
 - **Own worktree each** (in T3 Code: `delegate_task` with `isolation: "worktree"`), merging the main branch at every step.
 - **Contexts**: at 120,000 to 150,000 tokens the agent writes its state into its notes, commits, and starts again empty. Most of what long agents cost is their own context, read again with each answer. Near a quota limit all of them do the same and stop, before the limit cuts them off.
+
+## Keep the method lean
+
+Each step here stands for something a model couldn't be trusted to do alone when it was written. Leave out a step that adds nothing to the case at hand, and say so; when a newer model does without one as well, take it out of this skill, one at a time.
+
+Sources beyond those linked above: Anthropic on [harness design](https://www.anthropic.com/engineering/harness-design-long-running-apps) (critics, criteria, rounds), and two descriptions of how Lauren Tan works, of her [pstack](https://flaviocopes.com/pstack/) and of [a talk](https://redreamality.com/blog/lauren-tan-poteto-trust-before-parallel/) (comparing designs, proof, taking away).
