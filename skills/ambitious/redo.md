@@ -52,4 +52,7 @@ Test what can be tested, and say what only the world can: a print, a customer, a
 
 Keep the promises from step 1 (move the data, keep the interface, make the old parts fit) and prove each one. Then take the old version out, with its documents and its special cases. Faults found on the way become a type, a check or a test. Tell the user: old and new side by side, each criterion with its answer, what fell short, what is untested.
 
-This path is new (December 2026); after its first runs, write here what they showed.
+What the runs showed:
+
+- Shower shelf (December 2026): five designs were made for tape before a photo of the shelf in use settled it: hooks, with higher ends. Ask for a photo of the thing in use, and what annoys about it, before the first design.
+- The same run: judges who compared the designs blind with bought shelves rejected the ribs and ornament their designers had scored highly. Put the best bought alternative in every comparison.
