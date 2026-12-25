@@ -65,3 +65,5 @@ What the first run showed:
 
 - Five designs were made for the wrong way of mounting the thing, before a photo of it in use settled the matter. Ask for a photo or a recording of the thing in use, and what annoys about it, before the first design.
 - Judges who compared the designs blind with the best that can be bought rejected ornament their designers had scored highly. Put the best bought alternative in every comparison.
+- A target set early ("nothing is lifted over more than 15 mm") ruled out the very thing the user missed: an edge that keeps bottles in. Ask of each criterion what it forbids, and make the user's main annoyance the first one, measured.
+- A simulation gave the annoyance a number, and its designs were soon tuned to the cases they had seen. Judge on fresh cases, and look for a fault in the model when something never fails.
