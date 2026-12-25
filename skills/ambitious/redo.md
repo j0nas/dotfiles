@@ -1,6 +1,6 @@
 # Redoing a thing
 
-For something that works, more or less, and should be far better. The danger is the old version: whoever reads it first ends up with the same thing, tidied.
+For something that works, more or less, and should be far better. The danger is the old version: whoever reads it first ends up with the same thing, tidied. Whoever made a design doesn't judge it, and the first version that works is the halfway point.
 
 ## 1. One page: what it is for
 
@@ -12,6 +12,15 @@ Write this page before any design, and keep it to a page:
 - **Habits**: everything that is there only because the last version had it. All of it may go.
 
 Check the limits that matter most. A number an earlier model wrote down with confidence is not a measurement, and a reason in a document may have been made up after the choice. Move what doesn't hold to the habits.
+
+Then go deeper before going bigger, in a few lines on the same page (after Felix Rieseberg's [tutorial](https://felixrieseberg.com/how-to-be-more-ambitious-a-tutorial-for-humans-with-models)):
+
+- **Up**: what does the user want to happen after this is done? Would something else get them there better?
+- **Down**: what would a leading professional do here that nobody asked for? Which methods and tools, by name, and what is the rawest material to work from?
+- **Across**: say the job as a verb instead of a noun, and see who else does that for a living. A review is getting busy people to believe a story about cause and effect.
+- **Proof**: what outside the model would show that the result is right?
+
+Ask for what an expert does, never for the voice of one: told to be a professional, a model often changes its vocabulary and keeps its method.
 
 ## 2. The bar
 
@@ -52,7 +61,7 @@ Test what can be tested, and say what only the world can: a print, a customer, a
 
 Keep the promises from step 1 (move the data, keep the interface, make the old parts fit) and prove each one. Then take the old version out, with its documents and its special cases. Faults found on the way become a type, a check or a test. Tell the user: old and new side by side, each criterion with its answer, what fell short, what is untested.
 
-What the runs showed:
+What the first run showed:
 
-- Shower shelf (December 2026): five designs were made for tape before a photo of the shelf in use settled it: hooks, with higher ends. Ask for a photo of the thing in use, and what annoys about it, before the first design.
-- The same run: judges who compared the designs blind with bought shelves rejected the ribs and ornament their designers had scored highly. Put the best bought alternative in every comparison.
+- Five designs were made for the wrong way of mounting the thing, before a photo of it in use settled the matter. Ask for a photo or a recording of the thing in use, and what annoys about it, before the first design.
+- Judges who compared the designs blind with the best that can be bought rejected ornament their designers had scored highly. Put the best bought alternative in every comparison.
