@@ -45,12 +45,10 @@ Scripts match as .chezmoiscripts/<name without run_* and .tmpl>. */}}
 .claude/skills/bambu
 .claude/skills/domains
 .claude/skills/project-board
-.claude/skills/quota-pacing
 .claude/skills/seedbox
 .claude/skills/stationary
 .claude/rules/backlog.md
 .claude/rules/offload.md
-.claude/rules/quota-pacing.md
 .claude/rules/schedules.md
 Library/LaunchAgents/com.jonas.bambu.presets.plist
 {{ end -}}

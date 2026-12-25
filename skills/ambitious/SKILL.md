@@ -41,7 +41,7 @@ Without an argument, ask what to take on. "plan only" stops when the goals, thei
 - **Agents**: one for each separate thing in the way. With quota to burn that was six at once, and the momentum was worth it. Otherwise two or three, the most repeated cost first. Fewer if they build on the same machine.
 - **Model**: the strongest Opus at `xhigh` while the design is open. Never `max`: it often does worse. Once the design stands and the rest is building, start again with an empty context on Sonnet at `high`, for about a third of the price per token.
 - **Contexts**: this is where the money went: on the busiest day of the first rounds, 60% of the cost was agents reading their own long contexts again. So at 120,000 to 150,000 tokens an agent writes its state into its notes, commits, and starts again empty. Near a quota limit all of them do that and stop, before the limit cuts them off.
-- **Pace**: load `/quota-pacing` first, where it exists, and log each agent. An `xhigh` one takes 20 to 40 points of a 5-hour window over some hours.
+- **Pace**: an `xhigh` agent takes 20 to 40 points of a 5-hour window over some hours. Count that against what is left before starting them.
 - **Own worktree each** (in T3 Code: `delegate_task` with `isolation: "worktree"`), merging the main branch at every step.
 
 Save on contexts, on the number of agents and on the model for the building. Leave the goal and the freedom at full size: a cautious brief costs as much and brings back the ten percent.

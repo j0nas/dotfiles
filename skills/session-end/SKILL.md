@@ -39,8 +39,6 @@ A session that ends without this command leaves its draft behind, in any project
 ## What went stale
 
 8. Look for what this session's work, or the entries just written, now contradicts, and correct it where it lives:
-   - **Queued work.** `claude-quota queue list`: an item this session did, did part of or changed. The queue has no edit, so `drop` the item and `add` it again with the corrected note, and fix any other item's note that names the dropped id.
-   - **Agents logged as running.** One this session started with `claude-quota start` and never ended gets its `end`.
    - **Memory.** A memory file of the project that this session's decisions contradict: update it or delete it, and its line in `MEMORY.md`.
    - **Things left running.** Watchers and monitors this session started, and worktrees whose branches are merged.
    - **Tasks and the project board.** Each project under `~/Desktop/projects` that got an entry keeps its state in its own `backlog/`, which the board reads. `cd <project> && project-board show` prints it. Bring the tasks up to date with `backlog`: `-s Done --final-summary "…"` on what this session finished, new tasks for what it left, `project-board set --stands` for where the work stands now (naming files and devices) and `--status` when the state changed (active, waiting, paused, idea, live, done, dropped). A folder with no backlog gets one with `project-board init` (`--local` when the repo is public or someone else's). `show` also lists the notes Jonas left for Claude; answer any this session dealt with (the project-board skill).
