@@ -8,7 +8,6 @@ packages:
     - brave-browser
     - claude
     - font-jetbrains-mono-nerd-font
-    - herdr-app  # Herdr: desktop app for running coding agents. Updates itself, and on first launch sets up herdr-core (`hc`), which then updates itself with `hc update`
     - obsidian
     - signal
     - swiftbar  # menu-bar host for the ad-hoc AeroSpace workspace-label indicator
@@ -34,8 +33,8 @@ personal:
     - notunes  # Apple Music can't be uninstalled (sealed system volume); this kills it on launch and redirects media keys to Spotify
     - solidcraft  # open-source parametric CAD (solidcraft.io); its MCP server is registered per project (README)
     - spotify
-    - t3-code  # T3 Code (t3.codes): desktop GUI over the Codex and Claude Code CLIs, on trial. Updates itself
-    - tailscale-app  # lets the Herdr iPhone app reach this Mac's SSH (Remote Login) away from home. The standalone app can't run a Tailscale SSH server (only the CLI-only tailscaled variant can), so the phone logs in with its key through macOS sshd
+    - t3-code  # T3 Code (t3.codes): desktop GUI over the Codex and Claude Code CLIs. Updates itself
+    - tailscale-app  # opens the Hermes server's podcast hub, which is served only on the tailnet
     - telegram  # native macOS client; chat with the Hermes agent through its Telegram gateway
     - xtool-studio  # xTool Studio (formerly Creative Space) — design/control for the xTool P2 laser
 # G9 desk (dot_config/g9-desk/README.md). Brews join the Brewfile only where
