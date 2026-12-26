@@ -56,6 +56,31 @@ keeps the parent value) and set `filament_settings_id`; the shelf-tags project's
 
 User presets sync to Jonas's Bambu cloud account. To change a value in one, edit the `.json` and raise `updated_time` in the `.info` above its current value (the server's stamps run 7-8 h ahead, so the current time can be too low): at its next start Studio uploads the copy that is newer than the cloud's (`PresetCollection::load_user_preset`), and an older one gets overwritten. To rename one, create a new preset file (`.info`: `sync_info = create`, empty `setting_id`) and delete the old one in Studio's preset menu. Editing `name` in place (same `setting_id`, `sync_info = update`) is undone at the next start: the cloud name wins and the renamed file disappears, and a project open at the time can end up with the preset as an embedded "project" preset. Deleting a synced preset's files locally only brings it back on the next sync (verified 02.09, 2026-12).
 
+## Layer time, flow and gloss
+
+Weigh this in every part you design and every plate you put together. Where a layer's area changes
+at once, its time changes, and the slicer answers with another speed, flow and fan: a band in the
+gloss right round the part, and layers that bond differently on either side of it. A shower hook
+(2026-12) went from 70 s to 27 s a layer where its strap ended and a thin trough stood on, and the
+trough snapped off there when it was dropped.
+
+- **In the shape**, wherever the design doesn't suffer: let a section run out over many layers (a
+  web or taper at 45°) instead of ending flat with something thin going on from it, put floors and
+  lids level with an edge or groove, and keep load across the layers away from a jump.
+- **On the plate**: a tall part gets a jump where a shorter neighbour ends. Print parts of like
+  heights together, and a tall thin one alone.
+- **In the settings**, for what is left: `outer_wall_speed` down to what the shortest layers reach
+  anyway, and `fan_min_speed` equal to `fan_max_speed` (40 mm/s and 40 % evened out that hook in
+  PETG for 12 minutes more on 84). `cooling_slowdown_logic: consistent_surface` keeps the outer
+  wall's speed and slows the inside first, but took that hook's last layers from 200 mm/s to 13.
+  Name every key you change in `different_settings_to_system` too (`;` between keys; one entry for
+  the process, one per filament, one for the printer): when Studio opens a project it puts the
+  preset's value back for any key not named there (`update_non_diff_values_to_base_config`,
+  PrintConfig.cpp), which the command line doesn't show.
+- **To see it**: slice, then `scripts/layer_times.py <plate.gcode or sliced.3mf>` prints time, wall
+  speed, fan and volume by height and marks the jumps. Studio's preview shows the same under
+  "Layer Time" and "Fan Speed".
+
 ## Tool paths
 
 **Bambu Studio is installed on the Mac too — prefer it over reaching for PomeloMadness.**
