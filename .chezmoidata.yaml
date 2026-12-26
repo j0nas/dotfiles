@@ -34,7 +34,7 @@ personal:
     - notunes  # Apple Music can't be uninstalled (sealed system volume); this kills it on launch and redirects media keys to Spotify
     - solidcraft  # open-source parametric CAD (solidcraft.io); its MCP server is registered per project (README)
     - spotify
-    - tailscale-app  # opens the Hermes server's podcast hub, which is served only on the tailnet
+    - tailscale-app  # opens the Hermes server's web apps, which are served only on the tailnet, to this Mac and the iPhone
     - telegram  # native macOS client; chat with the Hermes agent through its Telegram gateway
     - xtool-studio  # xTool Studio (formerly Creative Space) — design/control for the xTool P2 laser
 # G9 desk (dot_config/g9-desk/README.md). Brews join the Brewfile only where
