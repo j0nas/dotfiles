@@ -11,6 +11,7 @@ packages:
     - obsidian
     - signal
     - swiftbar  # menu-bar host for the ad-hoc AeroSpace workspace-label indicator
+    - t3-code  # T3 Code (t3.codes): desktop GUI over the Codex and Claude Code CLIs. Updates itself
     - tinycast  # ⌘-Space launcher replacing Spotlight: free, open source, no account
     - visual-studio-code
 
@@ -33,7 +34,6 @@ personal:
     - notunes  # Apple Music can't be uninstalled (sealed system volume); this kills it on launch and redirects media keys to Spotify
     - solidcraft  # open-source parametric CAD (solidcraft.io); its MCP server is registered per project (README)
     - spotify
-    - t3-code  # T3 Code (t3.codes): desktop GUI over the Codex and Claude Code CLIs. Updates itself
     - tailscale-app  # opens the Hermes server's podcast hub, which is served only on the tailnet
     - telegram  # native macOS client; chat with the Hermes agent through its Telegram gateway
     - xtool-studio  # xTool Studio (formerly Creative Space) — design/control for the xTool P2 laser
