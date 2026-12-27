@@ -137,10 +137,11 @@ cmd-alt-shift-9 = 'move-node-to-workspace --focus-follows-window 9'
 # Layout. Cmd-Alt prefix again to stay clear of Norwegian alt-state typing.
 #
 # There is no accordion binding. Cmd+Alt+, used to toggle it, one key from the
-# workspace bindings, and was the only thing that ever set it: workspace 1 had
-# turned into an accordion at some point, which AeroSpace keeps even while the
-# workspace is empty and which looks like tiles with one window, so the next
-# window moved there opened full-size on top of the browser. Tinycast's "Tile
+# workspace bindings. AeroSpace also sets it by itself: starting without a saved
+# layout (a login) and finding more than three windows on the focused workspace,
+# it turns that workspace into an accordion. It keeps the layout even while the
+# workspace is empty, and with one window it looks like tiles, so the next
+# window moved there opens full-size on top of the others. Tinycast's "Tile
 # Windows" command (tinycast/script-commands/tile-windows.sh) puts a workspace
 # that has drifted back to side-by-side tiles.
 # sc: Cmd+Space, "Tile Windows" | Tile this workspace's windows side by side (Tinycast) | Layout
