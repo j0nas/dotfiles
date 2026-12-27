@@ -44,6 +44,32 @@ EOF
 # to exactly the Brewfile's values, so an imperatively-trusted cask gets wiped
 # mid-run and the `brew cleanup` nested inside cleanup then exits 1, failing this
 # script. Declaring it keeps trust as declarative as the package list itself.
+
+# A cask upgrade replaces AeroSpace.app but leaves the old process running, and
+# macOS then stops it from seeing windows, so tiling quietly dies until it's
+# restarted (https://github.com/nikitabobko/AeroSpace/issues/2492). Restart it
+# when the running version isn't the installed one. This is an exit trap because
+# bundle fails when any one package does, by which time AeroSpace may already be
+# upgraded. SIGTERM makes it save its window layout, which the new process
+# restores (0.23.0 and up).
+restart_stale_aerospace() {
+  pgrep -x AeroSpace >/dev/null || return 0
+  local versions installed running
+  versions="$(aerospace --version 2>/dev/null)" || return 0
+  installed="$(sed -n 's/^aerospace CLI client version: //p' <<<"$versions")"
+  running="$(sed -n 's/^AeroSpace.app server version: //p' <<<"$versions")"
+  [ "$installed" != "$running" ] || return 0
+  echo "Restarting AeroSpace: $running is running, $installed is installed"
+  pkill -x AeroSpace || true
+  # `open` does nothing useful while the old process is still quitting.
+  for _ in $(seq 50); do
+    pgrep -x AeroSpace >/dev/null || break
+    sleep 0.2
+  done
+  open -g -a AeroSpace
+}
+trap restart_stale_aerospace EXIT
+
 echo "$BREWFILE" | brew bundle --file=/dev/stdin
 {{ if $personal -}}
 echo "$BREWFILE" | brew bundle cleanup --force --file=/dev/stdin
