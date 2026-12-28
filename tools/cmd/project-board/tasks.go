@@ -56,6 +56,7 @@ type task struct {
 	Due       string     `json:"due,omitempty"`
 	BlockedBy []string   `json:"blocked_by"` // open tasks it depends on
 	Questions []question `json:"questions"`  // unanswered
+	Answered  []question `json:"answered"`   // answered on the board, and not yet taken up by Claude; a note has them in its thread
 	Text      string     `json:"text"`       // the description, cut short unless it's a note
 	Thread    []message  `json:"thread"`     // a note's comments, questions, answers and result
 	Created   string     `json:"created"`
@@ -67,11 +68,13 @@ type task struct {
 }
 
 type question struct {
-	N    int    `json:"n"`
-	Text string `json:"text"`
-	At   string `json:"at"`
+	N          int    `json:"n"`
+	Text       string `json:"text"`
+	At         string `json:"at"`
+	Answer     string `json:"answer,omitempty"`
+	AnsweredAt string `json:"answered_at,omitempty"`
 
-	by, answer, answeredBy, answeredAt string
+	by, answeredBy string
 }
 
 type message struct {
@@ -160,6 +163,7 @@ func parseTask(b []byte, st []string) *task {
 		Due:       f.str("due_date"),
 		BlockedBy: []string{},
 		Questions: []question{},
+		Answered:  []question{},
 		Thread:    []message{},
 		Created:   f.str("created_date"),
 		deps:      f.list("dependencies"),
@@ -175,21 +179,25 @@ func parseTask(b []byte, st []string) *task {
 	t.Text = section(f.body, "DESCRIPTION")
 	qs := parseQuestions(section(f.body, "QUESTIONS"))
 	for _, q := range qs {
-		if q.answer == "" {
+		if q.Answer == "" {
 			t.Questions = append(t.Questions, q)
 		}
 	}
+	comments := parseComments(f.body)
 	if !t.has(labelNote) {
+		if t.Stage != stageDone {
+			t.Answered = append(t.Answered, notTakenUp(qs, comments)...)
+		}
 		if utf8.RuneCountInString(t.Text) > maxExcerpt {
 			t.Text = strings.TrimSpace(string([]rune(t.Text)[:maxExcerpt])) + "…"
 		}
 		return t
 	}
-	t.Thread = append(t.Thread, parseComments(f.body)...)
+	t.Thread = append(t.Thread, comments...)
 	for _, q := range qs {
 		t.Thread = append(t.Thread, message{sender(q.by, fromAgent), q.Text, q.At})
-		if q.answer != "" {
-			t.Thread = append(t.Thread, message{sender(q.answeredBy, fromOwner), q.answer, q.answeredAt})
+		if q.Answer != "" {
+			t.Thread = append(t.Thread, message{sender(q.answeredBy, fromOwner), q.Answer, q.AnsweredAt})
 		}
 	}
 	if s := section(f.body, "FINAL_SUMMARY"); s != "" {
@@ -197,6 +205,27 @@ func parseTask(b []byte, st []string) *task {
 	}
 	slices.SortStableFunc(t.Thread, func(a, b message) int { return parseTime(a.At).Compare(parseTime(b.At)) })
 	return t
+}
+
+// notTakenUp is the answers given on the board since Claude last commented on
+// the task or asked something. One that a session wrote down from the chat has
+// another author: that session knows it already.
+func notTakenUp(qs []question, comments []message) []question {
+	var last time.Time
+	heard := func(from, at string) {
+		if t := parseTime(at); from == fromAgent && t.After(last) {
+			last = t
+		}
+	}
+	for _, m := range comments {
+		heard(m.From, m.At)
+	}
+	for _, q := range qs {
+		heard(sender(q.by, fromAgent), q.At)
+	}
+	return slices.DeleteFunc(slices.Clone(qs), func(q question) bool {
+		return q.answeredBy != authorOwner || !parseTime(q.AnsweredAt).After(last)
+	})
 }
 
 func sender(author, otherwise string) string {
@@ -272,7 +301,7 @@ func parseQuestions(s string) []question {
 		q := &out[len(out)-1]
 		if m := questionMeta.FindStringSubmatch(line); m != nil {
 			if answering = m[1] == "Answered"; answering {
-				q.answeredAt, q.answeredBy = m[2], m[3]
+				q.AnsweredAt, q.answeredBy = m[2], m[3]
 			} else {
 				q.At, q.by = m[2], m[3]
 			}
@@ -281,7 +310,7 @@ func parseQuestions(s string) []question {
 		if text, ok := strings.CutPrefix(line, ">"); ok {
 			text = strings.TrimPrefix(text, " ")
 			if answering {
-				q.answer = strings.TrimPrefix(q.answer+"\n"+text, "\n")
+				q.Answer = strings.TrimPrefix(q.Answer+"\n"+text, "\n")
 			} else {
 				q.Text = strings.TrimPrefix(q.Text+"\n"+text, "\n")
 			}

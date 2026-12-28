@@ -63,8 +63,9 @@ and Obsidian tasks are scanned fresh every time.
                          --tag, --link and --related repeat; --tag -T and
                          --related -ID remove one, --link NAME= too
   project-board notes [--all] [--json]
-                         notes left on cards for Claude and not yet answered;
-                         --all adds the answered ones
+                         what waits for Claude: notes left on cards, and answers
+                         given on the board to questions on tasks; --all adds
+                         the notes already answered
   project-board note [ID|PATH] TEXT
                          leave one, as the board's note box does
   project-board questions
@@ -81,6 +82,7 @@ Tasks are changed with backlog, in the project's folder:
   backlog task create "Title" -d "Why" --priority high --due-date 2027-01-31
   backlog task edit ID -s "In Progress"      backlog task ask ID "Question?"
   backlog task edit ID -s Done --final-summary "What came of it"
+  backlog task edit ID --comment "What came of the answer" --comment-author @claude
 
 The board's next task is the first open one that nothing blocks: in progress
 first, then by priority, due date and order. Labels it knows: waiting (for
@@ -429,6 +431,9 @@ func (a *app) list(args []string) error {
 			w := slices.DeleteFunc(slices.Clone(cd.Warnings), func(s string) bool { return s == "untracked" })
 			if n := queued(cd.Notes); n > 0 {
 				w = append(w, pluralize(n, "note")+" for Claude")
+			}
+			if n := len(answered(cd.Tasks)); n > 0 {
+				w = append(w, pluralize(n, "answered task")+" for Claude")
 			}
 			if n := cd.Counts.Questions; n > 0 {
 				w = append(w, pluralize(n, "question")+" for you")
@@ -892,6 +897,19 @@ func queued(notes []*task) int {
 	return n
 }
 
+// answered is the tasks with an answer Claude hasn't taken up.
+func answered(tasks []*task) []*task {
+	return slices.DeleteFunc(slices.Clone(tasks), func(t *task) bool { return len(t.Answered) == 0 })
+}
+
+func printAnswers(w io.Writer, t *task, indent string) {
+	fmt.Fprintf(w, "%s%s  %s  you answered\n", indent, t.ID, t.Title)
+	for _, q := range t.Answered {
+		fmt.Fprintf(w, "%s  Q%d: %s\n", indent, q.N, strings.ReplaceAll(q.Text, "\n", "\n"+indent+"    "))
+		fmt.Fprintf(w, "%s  You, %s: %s\n", indent, shortTime(q.AnsweredAt), strings.ReplaceAll(q.Answer, "\n", "\n"+indent+"    "))
+	}
+}
+
 func printNote(w io.Writer, t *task, indent string) {
 	fmt.Fprintf(w, "%s%s  %s  %s\n", indent, t.ID, shortTime(t.Created), noteState(t))
 	for _, line := range strings.Split(firstOf(t.Text, t.Title), "\n") {
@@ -906,7 +924,8 @@ func printNote(w io.Writer, t *task, indent string) {
 	}
 }
 
-// notes lists the notes waiting for Claude, or with --all every one.
+// notes lists what waits for Claude: notes, and answers on tasks. With --all it
+// adds the notes already answered.
 func (a *app) notes(args []string) error {
 	fs := a.flags("notes")
 	all := fs.Bool("all", false, "answered notes too")
@@ -925,14 +944,17 @@ func (a *app) notes(args []string) error {
 		Path    string  `json:"path"`
 		Backlog string  `json:"backlog"`
 		Notes   []*task `json:"notes"`
+		Tasks   []*task `json:"tasks"` // answered on the board
 	}
 	out := []entry{}
-	total := 0
+	total, tasks := 0, 0
 	for _, cd := range b.Projects {
 		list := slices.DeleteFunc(slices.Clone(cd.Notes), func(t *task) bool { return !*all && noteState(t) == "answered" })
-		if len(list) > 0 {
+		told := answered(cd.Tasks)
+		if len(list)+len(told) > 0 {
 			total += len(list)
-			out = append(out, entry{cd.ID, cd.Name, cd.Status, cd.Facts.Path, cd.Backlog, list})
+			tasks += len(told)
+			out = append(out, entry{cd.ID, cd.Name, cd.Status, cd.Facts.Path, cd.Backlog, list, told})
 		}
 	}
 	if *asJSON {
@@ -941,8 +963,8 @@ func (a *app) notes(args []string) error {
 		enc.SetIndent("", "  ")
 		return enc.Encode(out)
 	}
-	if total == 0 {
-		fmt.Fprintln(a.stdout, "No notes waiting.")
+	if len(out) == 0 {
+		fmt.Fprintln(a.stdout, "No notes or answers waiting.")
 		return nil
 	}
 	for _, e := range out {
@@ -950,9 +972,19 @@ func (a *app) notes(args []string) error {
 		for _, t := range e.Notes {
 			printNote(a.stdout, t, "  ")
 		}
+		for _, t := range e.Tasks {
+			printAnswers(a.stdout, t, "  ")
+		}
 		fmt.Fprintln(a.stdout)
 	}
-	fmt.Fprintf(a.stdout, "%s on %s\n", pluralize(total, "note"), pluralize(len(out), "project"))
+	var sum []string
+	if total > 0 {
+		sum = append(sum, pluralize(total, "note"))
+	}
+	if tasks > 0 {
+		sum = append(sum, pluralize(tasks, "answered task"))
+	}
+	fmt.Fprintf(a.stdout, "%s on %s\n", strings.Join(sum, " and "), pluralize(len(out), "project"))
 	return nil
 }
 

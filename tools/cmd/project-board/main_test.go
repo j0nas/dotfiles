@@ -308,6 +308,52 @@ func TestParseTask(t *testing.T) {
 	}
 }
 
+// An answer given on the board waits for Claude until it comments or asks more.
+func TestAnswersAreQueued(t *testing.T) {
+	st := []string{"To Do", "In Progress", "Done"}
+	const (
+		asked    = "### Q1\n\nAsked 2026-10-03T10:00:00Z by @claude\n\n> Red or blue?\n\n"
+		answered = "Answered 2026-10-04T10:00:00Z by @owner\n\n> Red\n> of course\n\n"
+	)
+	comment := func(author, at string) string {
+		return "<!-- COMMENTS:BEGIN -->\nauthor: " + author + "\ncreated: " + at + "\n\n---\n\nx\n\n---\n<!-- COMMENTS:END -->\n"
+	}
+	for _, tc := range []struct {
+		name, status, questions, comments string
+		want                              int
+	}{
+		{"not answered", "To Do", asked, "", 0},
+		{"answered", "To Do", asked + answered, "", 1},
+		{"in progress", "In Progress", asked + answered, "", 1},
+		{"done", "Done", asked + answered, "", 0},
+		{"written down from the chat", "To Do", asked + strings.Replace(answered, "@owner", "@jonas", 1), "", 0},
+		{"Claude commented before", "To Do", asked + answered, comment("@claude", "2026-10-04T09:00:00Z"), 1},
+		{"Claude commented since", "To Do", asked + answered, comment("@claude", "2026-10-05T10:00:00Z"), 0},
+		{"the owner commented since", "To Do", asked + answered, comment("@owner", "2026-10-05T10:00:00Z"), 1},
+		{"one of two asked together", "To Do", asked + answered + "### Q2\n\nAsked 2026-10-03T10:00:05Z by @claude\n\n> Matt?\n", "", 1},
+		{"Claude asked more since", "To Do", asked + answered + "### Q2\n\nAsked 2026-10-05T10:00:00Z by @claude\n\n> Matt?\n", "", 0},
+	} {
+		body := tc.comments + "<!-- SECTION:QUESTIONS:BEGIN -->\n" + tc.questions + "<!-- SECTION:QUESTIONS:END -->\n"
+		got := parseTask([]byte(taskFile("T-1", "Paint", tc.status, "", body)), st).Answered
+		if len(got) != tc.want || tc.want == 1 && (got[0].N != 1 || got[0].Answer != "Red\nof course") {
+			t.Errorf("%s: %+v", tc.name, got)
+		}
+	}
+
+	f := newFixture(t)
+	f.track("home/shed", "shed", "status: paused\n", "",
+		taskFile("SHED-1", "Paint", "To Do", "", "<!-- SECTION:QUESTIONS:BEGIN -->\n"+asked+answered+"<!-- SECTION:QUESTIONS:END -->\n"))
+	out := f.mustRun(f.root, "notes")
+	for _, want := range []string{"cd " + filepath.Join(f.root, "home", "shed"), "SHED-1  Paint", "Q1: Red or blue?", "Red\n      of course", "1 answered task on 1 project"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("notes lacks %q:\n%s", want, out)
+		}
+	}
+	if out := f.mustRun(f.root, "list"); !strings.Contains(out, "1 answered task for Claude") {
+		t.Errorf("list:\n%s", out)
+	}
+}
+
 func TestNextTask(t *testing.T) {
 	f := newFixture(t)
 	f.track("code/x", "x", "status: waiting\n", "",

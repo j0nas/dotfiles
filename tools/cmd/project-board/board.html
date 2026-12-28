@@ -357,6 +357,9 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
 .ask { border-left: 2px solid var(--warn); padding: 1px 0 1px 10px; }
 .ask + .ask { margin-top: 14px; }
 .ask .on { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.tl .told { grid-column: 2 / -1; border-left: 2px solid var(--line-strong); padding: 1px 0 1px 10px; margin: 3px 0; font-size: 13px; }
+.tl .told p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tl .told p:first-child { color: var(--muted); }
 .ask p { margin: 1px 0 6px; font-size: 13.5px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
 .addtask { margin-top: 8px; }
 .addtask .edit { border: 1px dashed var(--line-strong); margin: 0; width: 100%; font-size: 13.5px; }
@@ -636,6 +639,9 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
     });
     return out;
   }
+  /* The tasks you answered on, which Claude hasn't taken up yet, and with the notes everything queued. */
+  function answeredOn(p) { return (p.tasks || []).filter(function (t) { return (t.answered || []).length; }); }
+  function queuedFor(p) { return notesIn(p, ['queued']) + answeredOn(p).length; }
   function questionsFor(p) { return asksOf(p).length; }
 
   function sortCards(a, b) {
@@ -802,6 +808,11 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
     renderAttention();
   }
 
+  function queuedTip(p) {
+    var n = notesIn(p, ['queued']), a = answeredOn(p).length;
+    return [n ? plural(n, 'note') : '', a ? plural(a, 'answered task') : ''].filter(Boolean).join(' and ');
+  }
+
   function renderAttention() {
     var vis = projects().filter(passesBase);
     var groups = [
@@ -811,8 +822,8 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
         n: function (p) { return counts(p).due; }, tip: function (p) { return (p.tasks || []).filter(hot).map(function (t) { return t.title + ' (' + fmtDate(t.due) + ')'; }).join('\n'); } },
       { label: 'Claude answered', icon: 'chat', acc: true, items: vis.filter(function (p) { return notesIn(p, ['answered']); }).sort(sortCards),
         n: function (p) { return notesIn(p, ['answered']); }, tip: function () { return 'Read the answers, then clear them or reply'; } },
-      { label: 'Queued for Claude', icon: 'chat', acc: true, items: vis.filter(function (p) { return notesIn(p, ['queued']); }).sort(sortCards),
-        n: function (p) { return notesIn(p, ['queued']); }, tip: function (p) { return plural(notesIn(p, ['queued']), 'note') + ' waiting for the next “process the board”'; } },
+      { label: 'Queued for Claude', icon: 'chat', acc: true, items: vis.filter(queuedFor).sort(sortCards),
+        n: queuedFor, tip: function (p) { return queuedTip(p) + ' waiting for the next “process the board”'; } },
       { label: 'Only on this Mac', icon: 'dot', items: vis.filter(function (p) { return has(p, 'uncommitted') || has(p, 'unpushed'); })
           .sort(function (a, b) { return ((F(b).git || {}).dirty || 0) - ((F(a).git || {}).dirty || 0); }),
         n: function (p) { var g = F(p).git || {}; return g.dirty ? g.dirty : (g.ahead ? '↑' + g.ahead : '↑'); },
@@ -952,9 +963,9 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
     var cn = counts(p), open = (cn.todo || 0) + (cn.doing || 0);
     if (open) sig.append(h('span', { title: plural(open, 'open task') + ', ' + (cn.done || 0) + ' done' }, icon('task'), open + (cn.doing ? ', ' + cn.doing + ' now' : '')));
     if (cn.due) sig.append(h('span', { class: 'w', title: plural(cn.due, 'task') + ' due' }, icon('clock'), cn.due + ' due'));
-    var ans = notesIn(p, ['answered']), qd = notesIn(p, ['queued']);
+    var ans = notesIn(p, ['answered']), qd = queuedFor(p);
     if (ans) sig.append(h('span', { class: 'c', title: plural(ans, 'note') + ' answered by Claude' }, icon('chat'), ans + ' answered'));
-    if (qd) sig.append(h('span', { class: 'q', title: plural(qd, 'note') + ' queued for Claude' }, icon('chat'), qd + ' queued'));
+    if (qd) sig.append(h('span', { class: 'q', title: queuedTip(p) + ' queued for Claude' }, icon('chat'), qd + ' queued'));
     if (p.hidden) sig.append(h('span', { class: 'tagx', text: 'hidden' }));
     el.append(sig);
 
@@ -1379,7 +1390,7 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
       if (S.mode === 'live') ask.append(composer(p, 'answer:' + p.id + ' ' + t.id + ':' + a.q.n, {
         placeholder: 'Your answer', label: 'Answer to ' + t.id + ', question ' + a.q.n, button: 'Answer',
         send: function (text, done) {
-          sendTask(p.id, { op: 'answer', task: t.id, number: a.q.n, text: text }, function (ok) { if (ok) toast('Answered on ' + t.id); done(ok); });
+          sendTask(p.id, { op: 'answer', task: t.id, number: a.q.n, text: text }, function (ok) { if (ok) toast('Queued for Claude'); done(ok); });
         }
       }));
       sec.append(ask);
@@ -1437,6 +1448,7 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
     var meta = h('div', { class: 'tm' }, h('span', { text: t.id }));
     if (doing) meta.append(h('span', { text: t.status }));
     if ((t.questions || []).length) meta.append(h('span', { class: 'hot', text: 'waiting for you' }));
+    if ((t.answered || []).length) meta.append(h('span', { text: 'answer queued for Claude' }));
     if (t.priority) meta.append(h('span', { class: t.priority === 'high' ? 'hot' : '', text: t.priority }));
     if (t.due) meta.append(h('span', { class: hot(t) ? 'hot' : '', text: 'due ' + fmtDate(t.due) }));
     (t.labels || []).forEach(function (l) { meta.append(h('span', { text: l })); });
@@ -1447,6 +1459,7 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
     if (t.text) body.addEventListener('toggle', function () { body.open ? S.openTasks.add(key) : S.openTasks.delete(key); });
     li.append(h('div', { class: 'tt' }, body, meta));
     li.append(live ? h('button', { class: 'start', type: 'button', onclick: function () { sendTask(p.id, { op: doing ? 'stop' : 'start', task: t.id }); } }, doing ? 'Stop' : 'Start') : h('span'));
+    (t.answered || []).forEach(function (q) { li.append(h('div', { class: 'told' }, h('p', { text: q.text }), h('p', { text: q.answer }))); });
     return li;
   }
 
