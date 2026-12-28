@@ -182,6 +182,7 @@ svg.i { width: 14px; height: 14px; flex: none; stroke: currentColor; fill: none;
   cursor: pointer; position: relative; min-width: 0;
 }
 .card:hover { border-color: var(--line-strong); background: var(--card-hover); }
+.card.asks { border-color: var(--warn); }
 .card.open { border-color: var(--accent-ink); box-shadow: 0 0 0 1px var(--accent-ink); }
 .card.is-hidden { border-style: dashed; opacity: .78; }
 .card.dragging { opacity: .45; }
@@ -209,6 +210,9 @@ svg.i { width: 14px; height: 14px; flex: none; stroke: currentColor; fill: none;
 .card .next b { color: var(--accent-ink); font-weight: 650; margin-right: 4px; }
 .card .next.none { color: var(--warn); font-size: 12.5px; }
 .card .next.blocked b { color: var(--warn); }
+.card .asked { margin-top: 7px; padding: 5px 8px 6px; border-radius: 6px; background: var(--warn-bg); font-size: 13px; line-height: 1.38; }
+.card .asked b { display: flex; align-items: center; gap: 5px; color: var(--warn); font-weight: 650; font-size: 12px; }
+.card .asked span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .sig { display: flex; flex-wrap: wrap; gap: 3px 10px; margin-top: 7px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .sig:empty { display: none; }
 .sig span { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
@@ -347,8 +351,13 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
 .tl .tt summary { cursor: pointer; list-style: none; }
 .tl .tt summary::-webkit-details-marker { display: none; }
 .tl .tt summary:hover b { color: var(--accent-ink); }
-.tl .ask { grid-column: 2 / -1; border-left: 2px solid var(--warn); padding: 1px 0 1px 10px; margin: 3px 0; }
-.tl .ask p { margin: 0 0 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* What Claude asks, on any task or note */
+.asks-you h3 { color: var(--warn); }
+.ask { border-left: 2px solid var(--warn); padding: 1px 0 1px 10px; }
+.ask + .ask { margin-top: 14px; }
+.ask .on { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.ask p { margin: 1px 0 6px; font-size: 13.5px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
 .addtask { margin-top: 8px; }
 .addtask .edit { border: 1px dashed var(--line-strong); margin: 0; width: 100%; font-size: 13.5px; }
 
@@ -619,7 +628,15 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
   /* queued: waiting for Claude. asked: Claude has a question. answered: done, and not yet cleared. */
   function noteState(t) { return t.stage === 'done' ? 'answered' : ((t.questions || []).length ? 'asked' : 'queued'); }
   function notesIn(p, states) { return (p.notes || []).filter(function (t) { return states.indexOf(noteState(t)) >= 0; }).length; }
-  function questionsFor(p) { return (counts(p).questions || 0) + notesIn(p, ['asked']); }
+  /* Every unanswered question on a project's open tasks and notes. */
+  function asksOf(p) {
+    var out = [];
+    (p.tasks || []).concat(p.notes || []).forEach(function (t) {
+      if (t.stage !== 'done') (t.questions || []).forEach(function (q) { out.push({ task: t, q: q }); });
+    });
+    return out;
+  }
+  function questionsFor(p) { return asksOf(p).length; }
 
   function sortCards(a, b) {
     if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;
@@ -788,8 +805,8 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
   function renderAttention() {
     var vis = projects().filter(passesBase);
     var groups = [
-      { label: 'Asks you', icon: 'chat', items: vis.filter(questionsFor).sort(sortCards),
-        n: questionsFor, tip: function (p) { return plural(questionsFor(p), 'open question') + ' on its tasks'; } },
+      { label: 'Waiting for you', icon: 'chat', items: vis.filter(questionsFor).sort(sortCards),
+        n: questionsFor, tip: function (p) { return asksOf(p).map(function (a) { return a.q.text; }).join('\n'); } },
       { label: 'Due', icon: 'clock', items: vis.filter(function (p) { return counts(p).due; }).sort(sortCards),
         n: function (p) { return counts(p).due; }, tip: function (p) { return (p.tasks || []).filter(hot).map(function (t) { return t.title + ' (' + fmtDate(t.due) + ')'; }).join('\n'); } },
       { label: 'Claude answered', icon: 'chat', acc: true, items: vis.filter(function (p) { return notesIn(p, ['answered']); }).sort(sortCards),
@@ -894,11 +911,11 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
 
   function card(p) {
     var f = F(p), g = f.git || {}, days = f.days_idle;
-    var stale = has(p, 'stale');
+    var stale = has(p, 'stale'), asks = asksOf(p);
     var el = h('article', {
-      class: 'card' + (p.hidden ? ' is-hidden' : '') + (S.openId === p.id ? ' open' : ''),
+      class: 'card' + (asks.length ? ' asks' : '') + (p.hidden ? ' is-hidden' : '') + (S.openId === p.id ? ' open' : ''),
       tabindex: '0', role: 'button', 'data-id': p.id,
-      'aria-label': (p.name || p.id) + ', ' + idleWords(days),
+      'aria-label': (p.name || p.id) + ', ' + (asks.length ? 'waiting for you, ' : '') + idleWords(days),
       title: p.stands || null
     });
     var badge = h('span', { class: 'idle ' + (stale ? 'stale' : freshness(days)), title: idleWords(days) + (f.last_activity ? ' (' + fmtDate(f.last_activity, true) + ')' : ''), text: days == null ? '—' : idleLabel(days) });
@@ -909,6 +926,12 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
     var hint = !p.summary && (g.last_commit ? 'Last commit: ' + g.last_commit.subject : (f.docs && f.docs.length ? 'Has ' + f.docs.join(', ') : (colOf(p) === 'inbox' ? 'No summary yet' : '')));
     el.append(h('div', { class: 'sum' + (p.summary ? '' : ' hint'), title: p.summary || null },
       h('span', { class: 'cat', text: catOf(p) }), p.summary || hint || ''));
+
+    if (asks.length) {
+      el.append(h('div', { class: 'asked' },
+        h('b', null, icon('chat'), 'Waiting for you' + (asks.length > 1 ? ' · ' + asks.length : '')),
+        h('span', { text: asks[0].q.text })));
+    }
 
     var nx = effNext(p);
     var needsNext = ['active', 'paused', 'waiting'].indexOf(p.status) >= 0;
@@ -929,8 +952,6 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
     var cn = counts(p), open = (cn.todo || 0) + (cn.doing || 0);
     if (open) sig.append(h('span', { title: plural(open, 'open task') + ', ' + (cn.done || 0) + ' done' }, icon('task'), open + (cn.doing ? ', ' + cn.doing + ' now' : '')));
     if (cn.due) sig.append(h('span', { class: 'w', title: plural(cn.due, 'task') + ' due' }, icon('clock'), cn.due + ' due'));
-    var asks = questionsFor(p);
-    if (asks) sig.append(h('span', { class: 'w', title: plural(asks, 'question') + ' for you' }, icon('chat'), plural(asks, 'question')));
     var ans = notesIn(p, ['answered']), qd = notesIn(p, ['queued']);
     if (ans) sig.append(h('span', { class: 'c', title: plural(ans, 'note') + ' answered by Claude' }, icon('chat'), ans + ' answered'));
     if (qd) sig.append(h('span', { class: 'q', title: plural(qd, 'note') + ' queued for Claude' }, icon('chat'), qd + ' queued'));
@@ -1179,6 +1200,7 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
   function drawerBody(p) {
     var f = F(p);
     var body = h('div', { class: 'd-body' }, drawerTop(p));
+    append(body, asksSection(p));
 
     var sec = h('div', { class: 'sec' });
     append(sec, textField(p, 'summary', 'What it is', { placeholder: 'One line: what this project is' }));
@@ -1348,6 +1370,23 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
     setTimeout(function () { s.remove(); }, 1600);
   }
 
+  function asksSection(p) {
+    var asks = asksOf(p);
+    if (!asks.length) return null;
+    var sec = h('div', { class: 'sec asks-you' }, h('h3', null, 'Waiting for you'));
+    asks.forEach(function (a) {
+      var t = a.task, ask = h('div', { class: 'ask' }, h('div', { class: 'on', text: t.id + ' ' + t.title }), h('p', { text: a.q.text }));
+      if (S.mode === 'live') ask.append(composer(p, 'answer:' + p.id + ' ' + t.id + ':' + a.q.n, {
+        placeholder: 'Your answer', label: 'Answer to ' + t.id + ', question ' + a.q.n, button: 'Answer',
+        send: function (text, done) {
+          sendTask(p.id, { op: 'answer', task: t.id, number: a.q.n, text: text }, function (ok) { if (ok) toast('Answered on ' + t.id); done(ok); });
+        }
+      }));
+      sec.append(ask);
+    });
+    return sec;
+  }
+
   var SHOWN = 12;
 
   function tasksSection(p) {
@@ -1360,8 +1399,7 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
     var sec = h('div', { class: 'sec' }, h('h3', null, 'Tasks', h('span', { class: 'src', text: src.join(', ') })));
     var all = S.allTasks === p.id;
     var list = h('ul', { class: 'tl' });
-    // A question never hides behind "more".
-    var shown = tasks.filter(function (t, i) { return all || i < SHOWN || t.questions.length || hot(t); });
+    var shown = tasks.filter(function (t, i) { return all || i < SHOWN || hot(t); });
     shown.forEach(function (t) { list.append(taskEl(p, t)); });
     sec.append(list);
     if (shown.length < tasks.length) {
@@ -1398,6 +1436,7 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
       : h('span', { class: 'tick' }));
     var meta = h('div', { class: 'tm' }, h('span', { text: t.id }));
     if (doing) meta.append(h('span', { text: t.status }));
+    if ((t.questions || []).length) meta.append(h('span', { class: 'hot', text: 'waiting for you' }));
     if (t.priority) meta.append(h('span', { class: t.priority === 'high' ? 'hot' : '', text: t.priority }));
     if (t.due) meta.append(h('span', { class: hot(t) ? 'hot' : '', text: 'due ' + fmtDate(t.due) }));
     (t.labels || []).forEach(function (l) { meta.append(h('span', { text: l })); });
@@ -1408,16 +1447,6 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
     if (t.text) body.addEventListener('toggle', function () { body.open ? S.openTasks.add(key) : S.openTasks.delete(key); });
     li.append(h('div', { class: 'tt' }, body, meta));
     li.append(live ? h('button', { class: 'start', type: 'button', onclick: function () { sendTask(p.id, { op: doing ? 'stop' : 'start', task: t.id }); } }, doing ? 'Stop' : 'Start') : h('span'));
-    (t.questions || []).forEach(function (q) {
-      var ask = h('div', { class: 'ask' }, h('p', { text: q.text }));
-      if (live) ask.append(composer(p, 'answer:' + key + ':' + q.n, {
-        placeholder: 'Your answer', label: 'Answer to ' + t.id, button: 'Answer',
-        send: function (text, done) {
-          sendTask(p.id, { op: 'answer', task: t.id, number: q.n, text: text }, function (ok) { if (ok) toast('Answered on ' + t.id); done(ok); });
-        }
-      }));
-      li.append(ask);
-    });
     return li;
   }
 
@@ -1461,7 +1490,7 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
 
     if (S.replyOpen === key) {
       el.append(composer(p, 'reply:' + key, {
-        placeholder: closed ? 'A follow-up puts it back in the queue' : 'Your answer', label: 'Reply', button: 'Send', cancel: true,
+        placeholder: closed ? 'A follow-up puts it back in the queue' : 'Your reply', label: 'Reply', button: 'Send', cancel: true,
         send: function (text, done) {
           sendTask(p.id, { op: 'reply', task: t.id, text: text }, function (ok) {
             if (ok) { S.replyOpen = null; renderDrawer(false); toast(closed ? 'Back in the queue' : 'Reply queued'); }
@@ -1477,7 +1506,8 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
       } }, label);
     };
     var actions = h('div', { class: 'cmt-actions' });
-    if (st !== 'queued' || (t.thread || []).length) {
+    // What Claude asked is answered at the top of the drawer.
+    if (closed || (st === 'queued' && (t.thread || []).length)) {
       actions.append(h('button', { class: 'btn quiet', type: 'button', onclick: function () {
         S.replyOpen = key; renderDrawer(false);
         var ta = document.querySelector('#drawer [data-field="reply:' + cssEsc(key) + '"]'); if (ta) ta.focus();
@@ -1519,7 +1549,7 @@ body.dragging-card .col.drop-over { background: var(--well-drop); outline-color:
       if (e.key === 'Escape') { e.stopPropagation(); ta.blur(); }
     });
     requestAnimationFrame(function () { autosize(ta); });
-    var row = h('div', { class: 'row' }, h('span', { class: 'hint', text: (/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl') + '+Enter' }));
+    var row = h('div', { class: 'row' }, h('span', { class: 'hint', text: (/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl') + '+Enter. Kept as plain text: no passwords or keys.' }));
     if (o.cancel) row.append(h('button', { class: 'btn quiet', type: 'button', onclick: function () { S.replyOpen = null; delete S.drafts[key]; renderDrawer(false); } }, 'Cancel'));
     row.append(btn);
     return h('div', { class: 'composer' }, ta, row);
