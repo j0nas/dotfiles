@@ -25,7 +25,7 @@ Mending a known, clearly described fault takes only the author: the later rounds
 - small commits, the first as soon as the change works, no push, no subagents, a timebox, the project's checks passing at the end;
 - a report of at most 40 lines in a file: mended, held, measured, doubts, left. The last message is its substance.
 
-**Then you**: read the whole diff, mend what is left, merge the main branch, run the full checks and ship as the project does. What the rounds left undone becomes a task, or is told to the user.
+**Then you**, `opus` at effort `xhigh`: read the whole diff, mend what is left, merge the main branch, run the full checks and ship as the project does. What the rounds left undone becomes a task, or is told to the user. In a session on another model or effort, an agent with those settings reads the diff and mends, and you ship.
 
 **Finish** with what works now, what is left, what a task cost and which round found what.
 
