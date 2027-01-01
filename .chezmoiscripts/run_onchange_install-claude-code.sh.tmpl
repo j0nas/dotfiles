@@ -1,5 +1,6 @@
 #!/bin/bash
-set -e
+# pipefail: a download that fails must fail the script, or it counts as done.
+set -eo pipefail
 
 # Claude Code installs via Anthropic's native installer rather than mise so the
 # built-in background auto-updater can keep it current. mise-managed installs
@@ -7,7 +8,9 @@ set -e
 export PATH="$HOME/.local/bin:$PATH"
 if ! command -v claude &> /dev/null; then
   echo "==> Installing Claude Code (native installer)..."
-  curl -fsSL https://claude.ai/install.sh | bash
+  # The channel Claude-settings.json sets. Without it this installs the latest
+  # build, which the updater then rolls back.
+  curl -fsSL https://claude.ai/install.sh | bash -s stable
 fi
 
 # Retired MCP servers, whose registration outlives the script that made it. Drop
