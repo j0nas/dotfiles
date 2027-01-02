@@ -261,6 +261,19 @@ func TestFinishAddsToAnExistingEntry(t *testing.T) {
 	}
 }
 
+// Only the block the last run added counts as sent twice: other text the entry
+// happens to end with is new, and its draft goes.
+func TestFinishAddsTextTheEntryEndsWith(t *testing.T) {
+	h := newHarness(t)
+	dir, entry := resumed(t, h)
+	finish := []string{"finish", "--slug", "posts", "--title", "Posts", "--summary", "S."}
+	h.mustRun(dir, s2, "## Decisions\n\n- Brackets\n\n## Open\n\n- TASK-3", finish...)
+	h.mustRun(dir, s2, "## Open\n\n- TASK-3", finish...)
+	if got := read(t, entry); !strings.HasSuffix(got, "- TASK-3\n\n## 2026-11-03, resumed\n\n### Open\n\n- TASK-3\n") {
+		t.Errorf("entry:\n%s", got)
+	}
+}
+
 func TestFinishTakesTheWholeEntrySentBack(t *testing.T) {
 	h := newHarness(t)
 	dir, entry := resumed(t, h)

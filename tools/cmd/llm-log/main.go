@@ -701,7 +701,7 @@ func addTo(entry, body, day string) string {
 	switch {
 	case body == old || strings.HasPrefix(body, old+"\n"): // the whole entry was sent back
 		return head + "\n" + body + "\n"
-	case strings.HasSuffix(old, "\n"+add): // the same run again, say for a better summary
+	case strings.HasSuffix(old, ", resumed\n\n"+add): // the same run again, say for a better summary
 		return entry
 	}
 	return head + "\n" + old + "\n\n## " + day + ", resumed\n\n" + add + "\n"
