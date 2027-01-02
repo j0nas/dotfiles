@@ -159,20 +159,21 @@ func TestFinishWritesEntryAndIndexNewestFirst(t *testing.T) {
 	}
 }
 
-func TestFinishAgainUpdatesInPlace(t *testing.T) {
+func TestFinishReplaceRewritesTheEntry(t *testing.T) {
 	h := newHarness(t)
 	dir := h.project()
 	finish(h, dir, s1, "old-slug", "Old", "Old summary.")
 	finish(h, dir, s2, "other", "Other", "Other summary.")
-	// s1 is resumed and finished again under a better slug.
-	finish(h, dir, s1, "new-slug", "New", "New summary.")
+	// s1 corrects what it just wrote, slug included.
+	h.mustRun(dir, s1, "## Decisions\n\n- corrected\n", "finish", "--replace", "--slug", "new-slug", "--title", "New", "--summary", "New summary.")
 
 	logDir := filepath.Join(dir, "llm-sessions")
 	if _, err := os.Stat(filepath.Join(logDir, "2026-11-03-old-slug.md")); err == nil {
 		t.Error("the old file survived the rename")
 	}
-	if !strings.Contains(read(t, filepath.Join(logDir, "2026-11-03-new-slug.md")), "session: "+s1) {
-		t.Error("renamed entry lost its session id")
+	want1 := "---\ntitle: \"New\"\ndate: 2026-11-03\nsession: " + s1 + "\n---\n\n## Decisions\n\n- corrected\n"
+	if got := read(t, filepath.Join(logDir, "2026-11-03-new-slug.md")); got != want1 {
+		t.Errorf("replaced entry:\n%s", got)
 	}
 	got := entryLines(read(t, filepath.Join(logDir, "INDEX.md")))
 	want := []string{
@@ -181,6 +182,90 @@ func TestFinishAgainUpdatesInPlace(t *testing.T) {
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("index entries:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// leftDraft writes a draft whose last note is from three hours before fixedNow.
+func leftDraft(t *testing.T, dir, session, started, notes string) {
+	t.Helper()
+	path := draftPath(filepath.Join(dir, "llm-sessions"), session)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeAt(t, path, "---\nsession: "+session+"\nstarted: "+started+"\n---\n"+notes, fixedNow.Add(-3*time.Hour))
+}
+
+func writeAt(t *testing.T, path, content string, modified time.Time) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, modified, modified); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// oldEntry is the entry of a session finished on 2026-10-20 and since resumed.
+const oldEntry = "---\ntitle: \"Posts\"\ndate: 2026-10-20\nsession: " + s2 + "\n---\n\n## Decisions\n\n- Keep the old posts\n"
+
+// resumed makes a project holding that entry and a draft of new notes.
+func resumed(t *testing.T, h *harness) (dir, entry string) {
+	t.Helper()
+	dir = h.project()
+	entry = filepath.Join(dir, "llm-sessions", "2026-10-20-posts.md")
+	writeAt(t, entry, oldEntry, fixedNow)
+	writeAt(t, filepath.Join(dir, "llm-sessions", "INDEX.md"), indexHeader+"\n- 2026-10-20 [Posts](2026-10-20-posts.md): Kept.\n", fixedNow)
+	leftDraft(t, dir, s2, "2026-10-30", "- 09:00 decision: Brackets replace them\n")
+	return dir, entry
+}
+
+func TestFinishAddsToAnExistingEntry(t *testing.T) {
+	h := newHarness(t)
+	dir, entry := resumed(t, h)
+	// Another session finishes the draft from its notes alone.
+	args := []string{"finish", "--session", s2, "--slug", "brackets", "--title", "Brackets", "--summary", "Brackets replace the posts."}
+	out := h.mustRun(dir, s1, "## Decisions\n\n- Brackets replace them\n", args...)
+
+	want := oldEntry + "\n## 2026-10-30, resumed\n\n### Decisions\n\n- Brackets replace them\n"
+	if got := read(t, entry); got != want {
+		t.Errorf("entry:\n%s\nwant:\n%s", got, want)
+	}
+	if !strings.Contains(out, "--replace") || !strings.Contains(out, entry[len(dir):]) {
+		t.Errorf("finish doesn't say what it kept:\n%s", out)
+	}
+	index := entryLines(read(t, filepath.Join(dir, "llm-sessions", "INDEX.md")))
+	if line := "- 2026-10-20 [Posts](2026-10-20-posts.md): Brackets replace the posts."; len(index) != 1 || index[0] != line {
+		t.Errorf("index:\n%s\nwant:\n%s", strings.Join(index, "\n"), line)
+	}
+	if fileExists(filepath.Join(dir, "llm-sessions", "2026-10-20-brackets.md")) || fileExists(draftPath(filepath.Join(dir, "llm-sessions"), s2)) {
+		t.Error("want no second file and no draft")
+	}
+
+	// The same run again, say to mend the summary, adds nothing.
+	args[len(args)-1] = "Better summary."
+	h.mustRun(dir, s1, "## Decisions\n\n- Brackets replace them\n", args...)
+	if got := read(t, entry); got != want {
+		t.Errorf("entry after the same body again:\n%s", got)
+	}
+}
+
+func TestFinishTakesTheWholeEntrySentBack(t *testing.T) {
+	h := newHarness(t)
+	dir, entry := resumed(t, h)
+	body := "## Decisions\n\n- Keep the old posts\n\n## 2026-10-30, resumed\n\n### Decisions\n\n- Brackets replace them"
+	h.mustRun(dir, s2, body, "finish", "--slug", "posts", "--title", "Posts", "--summary", "S.")
+	want := "---\ntitle: \"Posts\"\ndate: 2026-10-20\nsession: " + s2 + "\n---\n\n" + body + "\n"
+	if got := read(t, entry); got != want {
+		t.Errorf("entry:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestFinishReplaceKeepsTheEntrysDate(t *testing.T) {
+	h := newHarness(t)
+	dir, entry := resumed(t, h)
+	h.mustRun(dir, s2, "all new", "finish", "--replace", "--slug", "posts", "--title", "Posts", "--summary", "S.")
+	if got := read(t, entry); !strings.Contains(got, "date: 2026-10-20\n") || strings.Contains(got, "Keep the old") {
+		t.Errorf("entry:\n%s", got)
 	}
 }
 
@@ -222,14 +307,7 @@ func TestFinishValidatesInput(t *testing.T) {
 func TestFinishLeftoverDraftKeepsItsStartDate(t *testing.T) {
 	h := newHarness(t)
 	dir := h.project()
-	drafts := filepath.Join(dir, "llm-sessions", ".drafts")
-	if err := os.MkdirAll(drafts, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	draft := "---\nsession: " + s2 + "\nstarted: 2026-10-30\n---\n- 09:00 open: unfinished\n"
-	if err := os.WriteFile(filepath.Join(drafts, s2+".md"), []byte(draft), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	leftDraft(t, dir, s2, "2026-10-30", "- 09:00 open: unfinished\n")
 	out := h.mustRun(dir, s1, "", "show", "--session", s2)
 	if !strings.Contains(out, "open: unfinished") {
 		t.Fatalf("show --session: %s", out)
@@ -243,13 +321,7 @@ func TestFinishLeftoverDraftKeepsItsStartDate(t *testing.T) {
 func TestFinishInAnotherProjectKeepsTheDraftsStartDate(t *testing.T) {
 	h := newHarness(t)
 	here, there := h.project(), h.project()
-	drafts := filepath.Join(there, "llm-sessions", ".drafts")
-	if err := os.MkdirAll(drafts, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(drafts, s2+".md"), []byte("---\nsession: "+s2+"\nstarted: 2026-10-30\n---\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	leftDraft(t, there, s2, "2026-10-30", "")
 	state := filepath.Join(h.state, "llm-log", "sessions")
 	if err := os.MkdirAll(state, 0o755); err != nil {
 		t.Fatal(err)

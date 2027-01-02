@@ -4,8 +4,10 @@
 // project of the folder it's run in, so a session that changes three projects
 // leaves its notes and an entry in each. While a session runs, `note` appends
 // one-line notes to that project's draft; /session-end turns each draft into the
-// project's entry with `finish`. ~/.claude/rules/llm-sessions.md tells Claude
-// when to call it. The folder is gitignored globally, so it stays local.
+// project's entry with `finish`, which only adds to an entry that exists unless
+// told to replace it: the log is in no git history to get lost text back from.
+// ~/.claude/rules/llm-sessions.md tells Claude when to call it. The folder is
+// gitignored globally, so it stays local.
 package main
 
 import (
@@ -38,10 +40,14 @@ Anywhere else is an error, so cd to the project a note is about.
                                kinds: decision, learning, dead-end, open
   llm-log show                 print this session's drafts and entries, in every
                                project it has logged in
-  llm-log finish --slug S --title T --summary X
+  llm-log finish --slug S --title T --summary X [--replace]
                                write this project's entry (body on stdin), add or
                                update its INDEX.md line, delete its draft, and name
-                               any other project still holding this session's notes
+                               any other project still holding this session's notes.
+                               If the entry exists, the body is only what's new: it
+                               goes under "## <date>, resumed", and the entry keeps
+                               its title and file name. --replace rewrites the entry
+                               from the body instead
   llm-log drafts [--all]       list drafts other sessions left unfinished here;
                                --all lists them for every project a session of
                                the last 30 days logged in, one "<project>: <draft>"
@@ -68,6 +74,8 @@ var (
 	kinds  = []string{"decision", "learning", "dead-end", "open"}
 	slugRe = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 	idRe   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$`)
+	// A body's "## " headings, which go a level down under a resumed heading.
+	sectionRe = regexp.MustCompile(`(?m)^## `)
 )
 
 type app struct {
@@ -225,6 +233,7 @@ func (a *app) finish(args []string) error {
 	slug := flags.String("slug", "", "names what the session did or decided")
 	title := flags.String("title", "", "the entry's title")
 	summary := flags.String("summary", "", "one sentence for INDEX.md")
+	replace := flags.Bool("replace", false, "rewrite an existing entry from stdin instead of adding to it")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -271,28 +280,44 @@ func (a *app) finish(args []string) error {
 	if err != nil {
 		return err
 	}
-	// The entry keeps the date the session started: that of a draft, here or in
-	// another of its projects, or the date an earlier /session-end gave it.
-	date := ""
+	// An entry that exists keeps its date, since other entries point to its file
+	// by name. A new one is dated when the session started: by a draft, here or
+	// in another of its projects.
+	date := oldFM["date"]
 	for _, d := range a.sessionDirs(id) {
 		if b, err := os.ReadFile(draftPath(d, id)); err == nil && date == "" {
 			date = frontmatter(b)["started"]
 		}
 	}
 	if date == "" {
-		date = oldFM["date"]
-	}
-	if date == "" {
 		date = a.now().Format("2006-01-02")
 	}
+
 	name := date + "-" + *slug + ".md"
-	if name != oldName {
+	content := fmt.Sprintf("---\ntitle: %s\ndate: %s\nsession: %s\n---\n\n%s\n", strconv.Quote(t), date, id, body)
+	adding := oldName != "" && !*replace
+	if adding {
+		name = oldName
+		if oldFM["title"] != "" {
+			t = oldFM["title"]
+		}
+		old, err := os.ReadFile(filepath.Join(dir, oldName))
+		if err != nil {
+			return err
+		}
+		// The new text is from when its notes began, which for a draft left
+		// behind is before today.
+		day := a.now().Format("2006-01-02")
+		if b, err := os.ReadFile(draftPath(dir, id)); err == nil && frontmatter(b)["started"] != "" {
+			day = frontmatter(b)["started"]
+		}
+		content = addTo(string(old), body, day)
+	} else if name != oldName {
 		if b, err := os.ReadFile(filepath.Join(dir, name)); err == nil {
 			return fmt.Errorf("%s already exists (session %q); pick another slug", name, frontmatter(b)["session"])
 		}
 	}
 
-	content := fmt.Sprintf("---\ntitle: %s\ndate: %s\nsession: %s\n---\n\n%s\n", strconv.Quote(t), date, id, body)
 	if err := writeAtomic(filepath.Join(dir, name), []byte(content)); err != nil {
 		return err
 	}
@@ -309,6 +334,9 @@ func (a *app) finish(args []string) error {
 		return err
 	}
 	fmt.Fprintf(a.stdout, "wrote %s\nindex: %s\n", filepath.Join(dir, name), line)
+	if adding {
+		fmt.Fprintln(a.stdout, "the entry existed, so nothing in it was removed and it kept its title and file name; --replace, with the whole body, rewrites it")
+	}
 	for _, other := range a.sessionDirs(id) {
 		if _, err := os.Stat(draftPath(other, id)); err == nil && other != dir {
 			fmt.Fprintf(a.stdout, "this session still has notes in %s: finish there too\n", filepath.Dir(other))
@@ -653,6 +681,21 @@ func findEntry(dir, id string) (string, map[string]string, error) {
 		}
 	}
 	return "", nil, nil
+}
+
+// addTo returns entry, an entry file's text, with body added under a resumed
+// heading. Every line the file had stays.
+func addTo(entry, body, day string) string {
+	cut := 4 + strings.Index(entry[4:], "\n---\n") + 5 // findEntry matched its frontmatter
+	head, old := entry[:cut], strings.TrimSpace(entry[cut:])
+	add := sectionRe.ReplaceAllString(body, "### ")
+	switch {
+	case body == old || strings.HasPrefix(body, old+"\n"): // the whole entry was sent back
+		return head + "\n" + body + "\n"
+	case strings.HasSuffix(old, "\n"+add): // the same run again, say for a better summary
+		return entry
+	}
+	return head + "\n" + old + "\n\n## " + day + ", resumed\n\n" + add + "\n"
 }
 
 // updateIndex replaces the session's line (found by the file it links to) or,
