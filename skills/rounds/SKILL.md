@@ -1,34 +1,32 @@
 ---
 name: rounds
-description: Build something with Sonnet agents in three rounds (author, review, adversarial review), then review the diff yourself and ship.
-argument-hint: "<what to build> [one round | two rounds]"
+description: Builds something with subagents in a loop. One builds it, fresh ones review and attack it until no real fault turns up, then Opus reads the whole diff and it ships.
+argument-hint: "<what to build>"
 disable-model-invocation: true
 ---
 
 # Rounds
 
-You orchestrate: agents write, review and mend; you brief, read the diff and ship. Without an argument, take what the conversation has settled on.
+    build
+    do { review; attack } while (the attack found a real fault)
+    read the whole diff, ship
 
-**Cut it up.** Bounded tasks, each with a goal, criteria that can be checked, limits (speed, size, what must stay as it is), and its own worktree and branch. Settle an open design first, with the user if it is a matter of taste. Do trivial tasks yourself. At most four agents at once, fewer if they build on the same machine or touch the same files.
+You orchestrate. Each round is a new `sonnet` agent at effort `high` (`xhigh` for a hard task) with an empty context in the same worktree, since whoever made something is a poor judge of it. Without an argument, take what the conversation has settled on.
 
-**Three rounds a task**, each a `sonnet` agent at effort `high` with an empty context in the same worktree, mending what it finds:
+- **Build**: makes it, with tests, and fits the code around it to the change.
+- **Review**: holds the diff against the task. Does it do all that was asked, would the tests fail without it, is it clean and no bigger than it has to be?
+- **Attack**: assumes that it is wrong. Writes down what should happen, then uses the thing as its user will: a site in a browser, a tool on real input, a guide by doing only what it says. Reads the code last. `opus` for a wide change.
 
-1. **Author**: builds it, with tests.
-2. **Review**: lists from the task alone what must hold, then reads the diff, and the author's report last. Does it do what the goal says, in every case? Would the tests fail without the change?
-3. **Adversarial**: assumes that it is wrong and that the review missed it. Runs it on hundreds of real cases by program, writes down all that a user would see or get, sorts that by how often it comes up and judges the common ones first. Lets a program compare what was said with what happened, and before with after. Reads the code last, looks for at least 50 minutes, and ends by reading its own commits as if somebody else had made them.
+Review and attack mend the real faults they find, each with a check that failed before.
 
-A fourth round, in the way of the third, only when the third found a grave fault; and so on. In the mtg project such rounds found a grave fault for each 2.70 dollars, and rounds that read the code first one for each 7.87. Most of those faults were older than the task, so a part of the product that was never searched this way can get such a round as a task of its own.
+**A real fault** is one that the user, or whoever changes this next, would meet and mind, and that has been shown. Three things are reported and left: matters of taste, faults from before this task, unless the task can't be right without mending them, and what can't be tried here. Long loops spend most of their time on those, and mending them brings new faults.
 
-Mending a known, clearly described fault takes only the author: the later rounds are there to find what nobody has described. "Two rounds", or a small task: leave out the third. A wide change the user will notice: `opus` for the third, at about three times the price.
+**When it doesn't end**: if a mended fault is back, or the same part keeps breaking, its design is wrong and more rounds won't mend it. Have `opus` redo that part, then start the loop again. After three attacks that each found something, stop and ask the user.
 
-**Your brief decides the price and the quality.** The author's says where to start reading, since finding the place is much of the cost. For a review, read each report, then number the places to dig: what it doubts, left untested or didn't mention, and the real cases you can think of. Every brief also says:
+**Before the loop.** Settle matters of taste with the user. Do trivial things yourself. A small fault that is already understood needs only the build and your reading. Several tasks get a worktree each, at most four agents at once, and tasks in the same files go one after the other.
 
-- a fault counts once it is shown, and is mended with a test that failed before;
-- small commits, the first as soon as the change works, no push, no subagents, a timebox, the project's checks passing at the end;
-- a report of at most 40 lines in a file: mended, held, measured, doubts, left. The last message is its substance.
+**One brief for all rounds**, in a file: the task in the user's words, what you decided where it is silent, how to run and check it here, and the rules (small commits, no push, no subagents, a report of at most 40 lines). The design is the builder's. Each later round gets that file, its role, and the places in the earlier reports that look doubtful.
 
-**Then you**, `opus` at effort `xhigh`: read the whole diff, the last round's mendings above all (they bring faults of their own), mend what is left, merge the main branch, run the full checks and ship as the project does. What the rounds left undone becomes a task, or is told to the user. In a session on another model or effort, an agent with those settings reads the diff and mends, and you ship.
+**At the end** read the whole diff, the last mendings first, since nobody has seen those. Rounds add and seldom take away, so ask what can go. This reading is Opus at `xhigh`; if the session runs on anything else, an agent does it. A real fault found here goes back into the loop. Then ship as the project does, and tell the user what works, what you chose for them, what is left or untried, what it cost, and which round found what.
 
-**Finish** with what works now, what is left, what a task cost and which round found what.
-
-In T3 Code, start each task with `delegate_task` (`isolation: "worktree"`) and send the next rounds to its thread with `t3_thread_send` (`freshContext: true`). Elsewhere, start a new agent in the same worktree for each round.
+In T3 Code, `delegate_task` with `isolation: "worktree"` starts a task, and `t3_thread_send` with `freshContext: true` its next rounds.
