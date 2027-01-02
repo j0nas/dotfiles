@@ -31,7 +31,7 @@ The argument describes a change the user wants persisted across machines.
    - re-runs on content change → `.chezmoiscripts/run_onchange_<name>.sh.tmpl`
 2. **Apply repo rules** from AGENTS.md: idempotency, no hardcoded usernames, a first apply on a new Mac still works, shared data via `.chezmoi.toml.tmpl` / `.chezmoidata.yaml`.
 3. **Make the edit** in the chezmoi source dir.
-4. **Apply** with `chezmoi apply` and read the output for errors. This both validates the template and lands the change locally. Editing a `run_onchange_` script re-runs it on this apply (the mise-tools one also upgrades tools), so report what it did.
+4. **Apply** with `chezmoi apply --exclude=scripts` and read all the output. This both validates the template and lands the change locally. A full apply hangs when an agent runs it, in the background too: its weekly `brew bundle` can stop at a sudo prompt or upgrade the app this session runs in. Run each script the change touched by itself, `chezmoi apply ~/.chezmoiscripts/<name>.sh` (the name as `chezmoi managed --include=scripts` prints it), and report what it did; the mise-tools one also upgrades tools. Leave `install-packages.sh` to the user's next `chezmoi apply` in a terminal and say so. A new cask can go in now with `brew install --cask <name>`.
 5. Proceed to **Commit**.
 
 ### Catch-up mode (no argument)
@@ -40,7 +40,7 @@ Find and persist any uncommitted edits in the source dir.
 1. `git -C ~/.local/share/chezmoi status` and `git diff` to see what's there. On a work Mac, changes made inside VS Code or Tinycast are that Mac's own and don't show here.
 2. If the working tree is clean, say so and exit.
 3. Skim the diff. If anything looks accidental — a non-managed file appearing, an obviously half-finished edit, a hardcoded secret in plaintext — pause and ask before continuing.
-4. `chezmoi apply` to land any pending source-dir changes locally before committing.
+4. Apply as in step 4 above, to land any pending source-dir changes locally before committing.
 5. Otherwise, proceed to **Commit**.
 
 ## Commit
@@ -51,6 +51,6 @@ Find and persist any uncommitted edits in the source dir.
 - The repo's post-commit hook (`.githooks/post-commit`) pushes right after the commit. Still run `git -C ~/.local/share/chezmoi push` and confirm it reports up to date, so a push the hook couldn't make (offline, rejected) doesn't go unnoticed.
 
 ## Post-commit apply (always)
-After every successful push, run `chezmoi apply` to converge the local machine to the committed state. Since apply is idempotent this is always safe, and it catches any `run_onchange_` scripts whose hash changed (e.g. a new tool added to mise config, a new package added to `.chezmoidata.yaml`). Read the output and report anything non-trivial that ran.
+After every successful push, apply as in step 4 above to converge the local machine to the committed state. `chezmoi status --include=scripts` lists the scripts that are still due (e.g. after a new tool in the mise config or a new package in `.chezmoidata.yaml`): run those the change caused, and name the rest.
 
 - Report the new commit SHA and a one-line summary of what landed.

@@ -18,7 +18,7 @@ Each script and config explains itself in its header: read it before changing on
 - `.chezmoiscripts/run_*` run alphabetically by name without the prefix, interleaved with files by target path, so before `.claude` and `.config` are written. **One that reads a target file needs `after_`.**
 - State that can change (lists, versions, defaults) goes in a `run_onchange_` keyed on it (`{{ include "file" | sha256sum }}` or the data var), with a week key, `{{ div (now | unixEpoch) 604800 }}`, if it should also self-heal. `run_once_` is for a one-time step with no state. A bare `run_` slows every apply.
 - A run that skips ("not installed yet") counts as done. Fail instead, or put the condition in the rendered script (`install-hueforge`).
-- A cask upgrade can stop an apply at a sudo prompt. Agents use `chezmoi apply --exclude=scripts`, or run it in the background.
+- A cask upgrade can stop an apply at a sudo prompt, where an agent's apply hangs, in the background too. Agents use `chezmoi apply --exclude=scripts` and run a changed script by itself (`/dotfiles`, step 4).
 
 ## Where things go
 
