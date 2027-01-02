@@ -19,7 +19,7 @@ You orchestrate. Each round is a new `sonnet` agent at effort `high` (`xhigh` fo
 
 Review and attack mend the real faults they find, each with a check that failed before.
 
-**A real fault** is one that the user, or whoever changes this next, would meet and mind, and that has been shown. Three things are reported and left: matters of taste, faults from before this task, unless the task can't be right without mending them, and what can't be tried here. Long loops spend most of their time on those, and mending them brings new faults.
+**A real fault** is one that the user, or whoever changes this next, would meet and mind, and that has been shown. You judge that, since an agent sent to find faults calls whatever it finds real. Three things are reported and left: matters of taste, faults from before this task, unless the task can't be right without mending them, and what can't be tried here. Long loops spend most of their time on those, and mending them brings new faults.
 
 **When it doesn't end**: if a mended fault is back, or the same part keeps breaking, its design is wrong and more rounds won't mend it. Have `opus` redo that part, then start the loop again. After three attacks that each found something, stop and ask the user.
 
@@ -27,6 +27,6 @@ Review and attack mend the real faults they find, each with a check that failed 
 
 **One brief for all rounds**, in a file: the task in the user's words, what you decided where it is silent, how to run and check it here, and the rules (small commits, no push, no subagents, a report of at most 40 lines). The design is the builder's. Each later round gets that file, its role, and the places in the earlier reports that look doubtful.
 
-**At the end** read the whole diff, the last mendings first, since nobody has seen those. Rounds add and seldom take away, so ask what can go. This reading is Opus at `xhigh`; if the session runs on anything else, an agent does it. A real fault found here goes back into the loop. Then ship as the project does, and tell the user what works, what you chose for them, what is left or untried, what it cost, and which round found what.
+**At the end** read the whole diff, the last mendings first, since nobody has seen those. Rounds add and seldom take away, so ask what can go. This reading is Opus at `xhigh`; if the session runs on anything else, an agent does it. A real fault found here goes back into the loop. Then ship as the project does, and tell the user what works, what you chose for them, what is left or untried, which old faults turned up (above all any that lose data), what it cost, and which round found what.
 
 In T3 Code, `delegate_task` with `isolation: "worktree"` starts a task, and `t3_thread_send` with `freshContext: true` its next rounds.
