@@ -29,8 +29,8 @@ A session id is another session whose draft was left unfinished. Do only that on
 
 A session that ends without this command leaves its draft behind, in any project, and nobody comes back for it.
 
-6. Run `llm-log drafts --all`. Each line is `<project>: <session id> (started <date>, <n> notes, last note <age> ago)`, for every project a session of the last 30 days logged in.
-7. Finish each one, unless its last note is under two hours old: that session may still be at work, so leave its draft and name it in your report.
+6. Run `llm-log drafts --all`. Each line is `<project>: <session id> (started <date>, <n> notes, last note <age> ago, session active <age> ago)`, for every project a session of the last 30 days logged in.
+7. Finish each one, unless its last note or its session's activity is under two hours old: that session may still be at work, so leave its draft and name it in your report.
    - `cd <project> && llm-log show --session <id>` prints its notes and entries, in every project that session logged in. Give each project with a draft its entry.
    - Write the entry from the notes alone. You never saw that conversation, so add nothing the notes don't say. The project's `git log` around the draft's dates can settle whether an open item was done since; say "open when the session ended" where you can't tell.
    - Finish it as in steps 4 and 5, with `--session <id>` on `llm-log finish`.

@@ -17,12 +17,12 @@ var fixedNow = time.Date(2026, 11, 3, 10, 0, 0, 0, time.Local)
 // harness runs llm-log in-process with a private state folder, so tests never
 // touch the real ~/.local/state.
 type harness struct {
-	t     *testing.T
-	state string
+	t           *testing.T
+	state, home string
 }
 
 func newHarness(t *testing.T) *harness {
-	return &harness{t: t, state: t.TempDir()}
+	return &harness{t: t, state: t.TempDir(), home: t.TempDir()}
 }
 
 // project makes a folder that is a project, as llm-log init does.
@@ -36,7 +36,7 @@ func (h *harness) project() string {
 func (h *harness) run(cwd, session, stdin string, args ...string) (string, string, int) {
 	h.t.Helper()
 	var out, errOut bytes.Buffer
-	env := map[string]string{"CLAUDE_CODE_SESSION_ID": session, "XDG_STATE_HOME": h.state}
+	env := map[string]string{"CLAUDE_CODE_SESSION_ID": session, "XDG_STATE_HOME": h.state, "HOME": h.home}
 	a := &app{
 		stdin:  strings.NewReader(stdin),
 		stdout: &out,
@@ -185,7 +185,8 @@ func TestFinishReplaceRewritesTheEntry(t *testing.T) {
 	}
 }
 
-// leftDraft writes a draft whose last note is from three hours before fixedNow.
+// leftDraft writes a draft whose last note is from three hours before fixedNow:
+// old enough for another session to finish it.
 func leftDraft(t *testing.T, dir, session, started, notes string) {
 	t.Helper()
 	path := draftPath(filepath.Join(dir, "llm-sessions"), session)
@@ -203,6 +204,17 @@ func writeAt(t *testing.T, path, content string, modified time.Time) {
 	if err := os.Chtimes(path, modified, modified); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// transcript makes Claude Code's transcript of a session, last written at
+// modified, under the config folder (~/.claude).
+func transcript(t *testing.T, config, folder, session string, modified time.Time) {
+	t.Helper()
+	dir := filepath.Join(config, "projects", folder)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeAt(t, filepath.Join(dir, session+".jsonl"), "{}\n", modified)
 }
 
 // oldEntry is the entry of a session finished on 2026-10-20 and since resumed.
@@ -266,6 +278,87 @@ func TestFinishReplaceKeepsTheEntrysDate(t *testing.T) {
 	h.mustRun(dir, s2, "all new", "finish", "--replace", "--slug", "posts", "--title", "Posts", "--summary", "S.")
 	if got := read(t, entry); !strings.Contains(got, "date: 2026-10-20\n") || strings.Contains(got, "Keep the old") {
 		t.Errorf("entry:\n%s", got)
+	}
+}
+
+func TestFinishLeavesASessionAtWork(t *testing.T) {
+	h := newHarness(t)
+	dir := h.project()
+	config := filepath.Join(h.home, ".claude")
+	args := []string{"finish", "--session", s2, "--slug", "late", "--title", "Late", "--summary", "Late."}
+	refused := func(why, age string) {
+		t.Helper()
+		_, errOut, code := h.run(dir, s1, "body", args...)
+		if code == 0 || !strings.Contains(errOut, "active "+age+" ago") || !strings.Contains(errOut, "--ended") {
+			t.Errorf("%s: want a refusal, got exit %d: %s", why, code, errOut)
+		}
+		if name, _, _ := findEntry(filepath.Join(dir, "llm-sessions"), s2); name != "" {
+			t.Errorf("%s: an entry was written", why)
+		}
+	}
+
+	// No note for three hours, but its transcript is being written.
+	leftDraft(t, dir, s2, "2026-10-30", "- 07:00 open: long job\n")
+	transcript(t, config, "-some-folder", s2, fixedNow.Add(-5*time.Minute))
+	refused("a fresh transcript", "5 min")
+
+	// A recent note counts without a transcript.
+	if err := os.RemoveAll(config); err != nil {
+		t.Fatal(err)
+	}
+	path := draftPath(filepath.Join(dir, "llm-sessions"), s2)
+	writeAt(t, path, read(t, path), fixedNow.Add(-90*time.Minute))
+	refused("a fresh note", "1 h")
+
+	transcript(t, config, "-some-folder", s2, fixedNow.Add(-5*time.Minute))
+	// The session finishes itself whenever it likes.
+	own := h.project()
+	h.mustRun(own, s2, "body", "finish", "--slug", "own", "--title", "T", "--summary", "S.")
+	h.mustRun(dir, s1, "body", append(args, "--ended")...)
+}
+
+func TestFinishAnotherSessionsIdleDraft(t *testing.T) {
+	h := newHarness(t)
+	dir := h.project()
+	leftDraft(t, dir, s2, "2026-10-30", "- 07:00 open: done for the day\n")
+	transcript(t, filepath.Join(h.home, ".claude"), "-some-folder", s2, fixedNow.Add(-3*time.Hour))
+	h.mustRun(dir, s1, "body", "finish", "--session", s2, "--slug", "late", "--title", "Late", "--summary", "Late.")
+}
+
+func TestDraftsSayWhenTheSessionWasActive(t *testing.T) {
+	h := newHarness(t)
+	dir := h.project()
+	leftDraft(t, dir, s2, "2026-10-30", "- 07:00 open: long job\n")
+	list := func() map[string]string {
+		return map[string]string{
+			"drafts":       h.mustRun(dir, s1, "", "drafts"),
+			"drafts --all": h.mustRun(dir, s1, "", "drafts", "--all"),
+			"hook":         h.mustRun(dir, s1, hookJSON(s1, dir, "startup"), "hook", "session-start"),
+		}
+	}
+	for name, out := range list() {
+		if !strings.Contains(out, "last note 3 h ago)") {
+			t.Errorf("%s without a transcript: %q", name, out)
+		}
+	}
+	// A session resumed from another folder has a transcript in each.
+	config := filepath.Join(h.home, ".claude")
+	transcript(t, config, "-first-folder", s2, fixedNow.Add(-26*time.Hour))
+	transcript(t, config, "-second-folder", s2, fixedNow.Add(-2*time.Minute))
+	for name, out := range list() {
+		if !strings.Contains(out, "last note 3 h ago, session active 2 min ago)") {
+			t.Errorf("%s: %q", name, out)
+		}
+	}
+}
+
+func TestTranscriptsFollowClaudeConfigDir(t *testing.T) {
+	config := t.TempDir()
+	transcript(t, config, "-some-folder", s2, fixedNow)
+	env := map[string]string{"CLAUDE_CONFIG_DIR": config, "HOME": t.TempDir()}
+	a := &app{getenv: func(k string) string { return env[k] }}
+	if got := a.transcriptTime(s2); !got.Equal(fixedNow) {
+		t.Errorf("transcript time %v, want %v", got, fixedNow)
 	}
 }
 

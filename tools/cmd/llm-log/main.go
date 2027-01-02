@@ -40,14 +40,15 @@ Anywhere else is an error, so cd to the project a note is about.
                                kinds: decision, learning, dead-end, open
   llm-log show                 print this session's drafts and entries, in every
                                project it has logged in
-  llm-log finish --slug S --title T --summary X [--replace]
+  llm-log finish --slug S --title T --summary X [--replace] [--ended]
                                write this project's entry (body on stdin), add or
                                update its INDEX.md line, delete its draft, and name
                                any other project still holding this session's notes.
                                If the entry exists, the body is only what's new: it
                                goes under "## <date>, resumed", and the entry keeps
                                its title and file name. --replace rewrites the entry
-                               from the body instead
+                               from the body instead. --ended finishes another
+                               session's draft though it was active in the last 2 h
   llm-log drafts [--all]       list drafts other sessions left unfinished here;
                                --all lists them for every project a session of
                                the last 30 days logged in, one "<project>: <draft>"
@@ -68,6 +69,8 @@ const (
 	maxTitle    = 80
 	maxSummary  = 240
 	stateMaxAge = 90 * 24 * time.Hour
+	// Another session active this recently may still be at work.
+	stillActive = 2 * time.Hour
 )
 
 var (
@@ -234,6 +237,7 @@ func (a *app) finish(args []string) error {
 	title := flags.String("title", "", "the entry's title")
 	summary := flags.String("summary", "", "one sentence for INDEX.md")
 	replace := flags.Bool("replace", false, "rewrite an existing entry from stdin instead of adding to it")
+	ended := flags.Bool("ended", false, "finish another session's draft though it was active lately")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -272,6 +276,11 @@ func (a *app) finish(args []string) error {
 		return err
 	}
 	defer unlock()
+	if !*ended && id != a.getenv("CLAUDE_CODE_SESSION_ID") {
+		if idle := a.now().Sub(a.lastSign(id)); idle < stillActive {
+			return fmt.Errorf("session %s was active %s ago and may still be at work, so nothing was written. Leave its draft and name it in your report. If the user says it has ended, or asked for this session by id, run the same command with --ended", id, ago(idle))
+		}
+	}
 	if err := a.remember(id, dir); err != nil {
 		return err
 	}
@@ -358,7 +367,7 @@ func (a *app) drafts(args []string) error {
 				continue // a project that moved or can't be read has nothing to finish here
 			}
 			for _, d := range ds {
-				fmt.Fprintf(a.stdout, "%s: %s\n", filepath.Dir(dir), d.describe(a.now()))
+				fmt.Fprintf(a.stdout, "%s: %s\n", filepath.Dir(dir), a.describe(d))
 			}
 		}
 		return nil
@@ -372,7 +381,7 @@ func (a *app) drafts(args []string) error {
 		return err
 	}
 	for _, d := range ds {
-		fmt.Fprintln(a.stdout, d.describe(a.now()))
+		fmt.Fprintln(a.stdout, a.describe(d))
 	}
 	return nil
 }
@@ -440,7 +449,7 @@ func (a *app) hook(args []string) error {
 	}
 	parts := make([]string, len(ds))
 	for i, d := range ds {
-		parts[i] = d.describe(a.now())
+		parts[i] = a.describe(d)
 	}
 	noun := "draft"
 	if len(ds) > 1 {
@@ -740,12 +749,48 @@ type draft struct {
 	modified    time.Time
 }
 
-func (d draft) describe(now time.Time) string {
+func (a *app) describe(d draft) string {
 	notes := fmt.Sprintf("%d notes", d.notes)
 	if d.notes == 1 {
 		notes = "1 note"
 	}
-	return fmt.Sprintf("%s (started %s, %s, last note %s ago)", d.id, d.started, notes, ago(now.Sub(d.modified)))
+	active := ""
+	if t := a.transcriptTime(d.id); !t.IsZero() {
+		active = fmt.Sprintf(", session active %s ago", ago(a.now().Sub(t)))
+	}
+	return fmt.Sprintf("%s (started %s, %s, last note %s ago%s)", d.id, d.started, notes, ago(a.now().Sub(d.modified)), active)
+}
+
+// transcriptTime is when Claude Code last wrote session id's transcript. It
+// shows a session at work, which can go hours without a note. It is zero when
+// there is no transcript: Claude Code deletes them after 30 days.
+func (a *app) transcriptTime(id string) time.Time {
+	config := a.getenv("CLAUDE_CONFIG_DIR")
+	if config == "" {
+		config = filepath.Join(a.getenv("HOME"), ".claude")
+	}
+	projects := filepath.Join(config, "projects")
+	// One stat per folder: globbing would list every transcript there is.
+	folders, _ := os.ReadDir(projects)
+	var last time.Time
+	for _, f := range folders {
+		if info, err := os.Stat(filepath.Join(projects, f.Name(), id+".jsonl")); err == nil && info.ModTime().After(last) {
+			last = info.ModTime()
+		}
+	}
+	return last
+}
+
+// lastSign is when session id last showed it was running: by its transcript or
+// by a note in any of its projects.
+func (a *app) lastSign(id string) time.Time {
+	last := a.transcriptTime(id)
+	for _, dir := range a.sessionDirs(id) {
+		if info, err := os.Stat(draftPath(dir, id)); err == nil && info.ModTime().After(last) {
+			last = info.ModTime()
+		}
+	}
+	return last
 }
 
 // listDrafts returns the drafts in dir except exclude's, most recent first.
