@@ -24,7 +24,7 @@ What the script can't do:
 1. On a Mac an employer has set up, move the lines you need from the `.before-dotfiles` copies into `~/.config/zsh/local.zsh` and `~/.config/git/config`. A proxy or certificate setting may be needed before the next step works.
 2. Run `gh auth login`. Git uses it to push, and to clone private repos. With two GitHub accounts, run it once for each. It authorizes whichever account the browser is signed in to, so open the second one's link in a private window. The last login is the active account, and `gh auth switch` changes it. Git uses the active account everywhere except in this repo, which always pushes as `j0nas`.
 3. Grant permissions in System Settings → Privacy & Security:
-   - Accessibility: AeroSpace, Tinycast. Open AeroSpace once to be asked; from then on it starts at login.
+   - Accessibility, which macOS 27 calls System & App Protection Override: AeroSpace, Tinycast. Open AeroSpace once to be asked; from then on it starts at login. Tinycast asks in its first-run window, once you confirm that it and SwiftBar may be opened.
    - Full Disk Access: Tinycast (file search), and the terminal app you run `chezmoi apply` from (cursor size and colour). After granting the terminal, run `bash ~/.local/share/chezmoi/.chezmoiscripts/run_onchange_macos-defaults.sh` in it, since the apply already skipped that part.
 4. Log out and back in. Key repeat and the Spaces setting only apply then.
 5. Sign in: `claude` (then `/login`), iCloud (the Obsidian vault comes with it, plugins included), Brave and the other apps.
