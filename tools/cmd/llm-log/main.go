@@ -47,8 +47,9 @@ Anywhere else is an error, so cd to the project a note is about.
                                If the entry exists, the body is only what's new: it
                                goes under "## <date>, resumed", and the entry keeps
                                its title and file name. --replace rewrites the entry
-                               from the body instead. --ended finishes another
-                               session's draft though it was active in the last 2 h
+                               from the body, --slug and --title instead. --ended
+                               finishes another session's draft though it was active
+                               in the last 2 h
   llm-log drafts [--all]       list drafts other sessions left unfinished here;
                                --all lists them for every project a session of
                                the last 30 days logged in, one "<project>: <draft>"
@@ -344,7 +345,8 @@ func (a *app) finish(args []string) error {
 	}
 	fmt.Fprintf(a.stdout, "wrote %s\nindex: %s\n", filepath.Join(dir, name), line)
 	if adding {
-		fmt.Fprintln(a.stdout, "the entry existed, so nothing in it was removed and it kept its title and file name; --replace, with the whole body, rewrites it")
+		kept := strings.TrimSuffix(strings.TrimPrefix(name, date+"-"), ".md")
+		fmt.Fprintf(a.stdout, "the entry existed, so nothing in it was removed and it kept its title and file name. To rewrite it instead, pipe the whole body and pass --replace --slug %s --title %q\n", kept, t)
 	}
 	for _, other := range a.sessionDirs(id) {
 		if _, err := os.Stat(draftPath(other, id)); err == nil && other != dir {

@@ -242,7 +242,9 @@ func TestFinishAddsToAnExistingEntry(t *testing.T) {
 	if got := read(t, entry); got != want {
 		t.Errorf("entry:\n%s\nwant:\n%s", got, want)
 	}
-	if !strings.Contains(out, "--replace") || !strings.Contains(out, entry[len(dir):]) {
+	// This run's slug and title named the new work. Repeating them with --replace
+	// would rename the file, so finish gives the ones to pass.
+	if !strings.Contains(out, `--replace --slug posts --title "Posts"`) || !strings.Contains(out, entry[len(dir):]) {
 		t.Errorf("finish doesn't say what it kept:\n%s", out)
 	}
 	index := entryLines(read(t, filepath.Join(dir, "llm-sessions", "INDEX.md")))
