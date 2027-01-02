@@ -9,6 +9,9 @@ set -e
 #      `settingsFileEnabled` default, and a launch with it on imports the file.
 #      The Import/Replace dialog only appears when the pane turns it on over an
 #      existing file, so this path never risks Replace.
+{{ if ne (get . "profile") "personal" -}}
+#      On a work Mac the file is its own, written by merge-app-settings.
+{{ end -}}
 #   2. Add the managed custom commands. Tinycast keeps custom commands outside
 #      settings.json, as a JSON array in the `customCommands` default, and reads
 #      it only at launch. Each managed one has a fixed id, so a re-run replaces

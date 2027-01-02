@@ -13,6 +13,10 @@ stationary
 llm-sessions
 .githooks
 .taplo.toml
+{{/* One Mac's own lines, which ~/.zshrc and git read: `chezmoi add` of their folder
+must not bring them into the repo */}}
+.config/zsh/local.zsh
+.config/git/config
 {{/* Contents of the files that ~/… symlinks into this repo, or that a modify_ template merges */}}
 Code-settings.json
 Tinycast-settings.json
@@ -51,4 +55,8 @@ Scripts match as .chezmoiscripts/<name without run_* and .tmpl>. */}}
 .claude/rules/offload.md
 .claude/rules/schedules.md
 Library/LaunchAgents/com.jonas.bambu.presets.plist
+{{/* Links into the clone, so what the apps save lands in this public repo. A work
+Mac's are its own files, which the merge-app-settings script writes. */}}
+.config/tinycast/settings.json
+Library/Application Support/Code/User/settings.json
 {{ end -}}

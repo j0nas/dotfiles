@@ -2,15 +2,17 @@
 file) and kept in ~/.config/chezmoi/chezmoi.toml.
 
 profile and work_email are asked once; a later init reuses the answers (change one with `chezmoi
-edit-config`). An init without a terminal stops at the first question it can't
-answer; CI pre-seeds the answers or passes them as --promptChoice and
---promptString flags, whose keys are the question texts below.
+edit-config`, then run init, or [git] below keeps the old profile's values). An
+init without a terminal stops at the first question it can't answer; CI pre-seeds
+the answers or passes them as --promptChoice and --promptString flags, whose keys
+are the question texts below.
 
 profile: "personal" gets everything; "work" leaves out what's listed as personal
 in .chezmoidata.yaml (packages) and .chezmoiignore (files, scripts, skills), and
 the personal behaviour switched on `profile` (Claude-settings.personal.json,
-brew cleanup, git email). The default is work, so a Mac nobody classified gets
-nothing personal.
+brew and VS Code extension cleanup, git email, app settings linked into the repo,
+and chezmoi's auto-commit and push, so a work Mac publishes only on purpose). The
+default is work, so a Mac nobody classified gets nothing personal.
 
 Derived: hwid is the SHA-256 of the Mac's hardware UUID — stable across renames,
 unlike the hostname (macOS appends "-2" on a network name clash, which would
@@ -37,8 +39,8 @@ encryption = "age"
     g9_desk = {{ eq $hwid "8de4d783570e59d995cfe3b7243f4d7c4c304ef6c6bab6db67d4a4dbd0a34fa8" }}
 
 [git]
-    autoCommit = true
-    autoPush = true
+    autoCommit = {{ eq $profile "personal" }}
+    autoPush = {{ eq $profile "personal" }}
 
 [age]
     identity = "~/.ssh/id_ed25519"

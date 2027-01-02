@@ -93,6 +93,11 @@ fi
 # Add it here instead. typeset -U path (above) keeps it dedup'd on re-source.
 [[ -d "$HOME/.lmstudio/bin" ]] && path+=("$HOME/.lmstudio/bin")
 
+# --- This Mac only ---
+# Unmanaged and optional: lines that belong to one Mac, such as an employer's,
+# stay out of this public repo.
+[[ -r "$HOME/.config/zsh/local.zsh" ]] && source "$HOME/.config/zsh/local.zsh"
+
 # --- Plugins ---
 # Fetched by chezmoi from pinned, checksummed release archives
 # (.chezmoiexternal.toml) — no plugin manager. zsh-syntax-highlighting's docs

@@ -1,4 +1,9 @@
 # Included by ~/.gitconfig for the dotfiles repo, so its commits carry the
-# personal address on a work Mac too.
+# personal address on a work Mac too, and its pushes the owner's token. gh's own
+# helper answers for whichever account is active. quit=true stops git from asking
+# the next helper or prompting.
 [user]
 	email = {{ .email }}
+[credential "https://github.com"]
+	helper =
+	helper = "!f() { [ \"$1\" = get ] || return 0; if t=\"$(gh auth token --hostname github.com --user j0nas)\" && [ -n \"$t\" ]; then printf 'username=j0nas\\npassword=%s\\n' \"$t\"; else echo 'Pushing the dotfiles repo needs the j0nas account: run gh auth login and sign in as j0nas.' >&2; echo quit=true; fi; }; f"

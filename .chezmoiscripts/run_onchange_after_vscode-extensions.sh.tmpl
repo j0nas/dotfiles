@@ -1,0 +1,39 @@
+#!/bin/bash
+set -e
+
+# The VS Code cask (install-packages, which runs before this) provides `code`.
+# Listing up front makes a missing `code` fail the script, so the next apply tries
+# again; a skip would count as done until the list changed. A failure here stops a
+# plain apply, and a work network may block extensions for good, so this is _after_
+# and its name sorts last: every file and other script has run by then.
+{{ if eq (get . "profile") "personal" }}installed="$(code --list-extensions)"{{ else }}code --list-extensions >/dev/null{{ end }}
+
+DESIRED=(
+{{- range .vscode_extensions }}
+  {{ . }}
+{{- end }}
+)
+
+{{ if eq (get . "profile") "personal" -}}
+# Uninstall extensions present locally but not in .chezmoidata.yaml. Read line
+# by line — no `mapfile`, since macOS ships bash 3.2 which lacks it (and a bare
+# `INSTALLED=($(...))` trips shellcheck SC2207).
+while IFS= read -r ext; do
+  [ -z "$ext" ] && continue
+  keep=0
+  for d in "${DESIRED[@]}"; do
+    [[ "$ext" == "$d" ]] && keep=1 && break
+  done
+  if [[ $keep -eq 0 ]]; then
+    code --uninstall-extension "$ext" || true
+  fi
+done <<<"$installed"
+
+{{ end -}}
+# One that can't be installed is only named. When none can, the network isn't there
+# (a company proxy or VPN not set up yet), so the next apply tries again.
+status=1
+for ext in "${DESIRED[@]}"; do
+  if code --install-extension "$ext" --force; then status=0; else echo "NOTE: VS Code extension not installed: $ext"; fi
+done
+exit "$status"

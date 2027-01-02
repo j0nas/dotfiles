@@ -43,22 +43,43 @@ if ! command -v mise > /dev/null; then
 fi
 chezmoi() { mise exec chezmoi@latest -- chezmoi "$@"; }
 
+# The first apply replaces these without asking, and a company Mac may have lines
+# of its own in them.
+if [[ ! -d "$HOME/.local/share/chezmoi/.git" ]]; then
+  kept=""
+  for f in "$HOME/.zshrc" "$HOME/.zshenv" "$HOME/.gitconfig"; do
+    if [[ -e "$f" && ! -e "$f.before-dotfiles" ]]; then
+      cp -p "$f" "$f.before-dotfiles"
+      kept="$kept ${f##*/}"
+    fi
+  done
+  [[ -z "$kept" ]] || echo "==> Copied$kept to <name>.before-dotfiles in $HOME, since the apply replaces them."
+fi
+
 echo "==> Applying dotfiles..."
 # `init --apply` doesn't pull when the source already exists; `update` does.
+# Its --init rewrites the config from the saved answers and asks for any that a
+# first run cancelled at a question left out.
 # DOTFILES_REPO: another repo or a local path, for testing (CI uses it).
 # --keep-going: the packages install before any dotfile is written, and chezmoi
 # otherwise stops at the first error, so one app that a company network or its
 # security software blocks would leave the Mac with no shell config and no tools.
 # A script that failed doesn't count as done: the next apply runs it again.
 if [[ -d "$HOME/.local/share/chezmoi/.git" ]]; then
-  chezmoi update --keep-going || failed=1
+  chezmoi update --init --keep-going || failed=1
 else
   chezmoi init --apply --keep-going "${DOTFILES_REPO:-j0nas}" || failed=1
 fi
 
 echo
+# chezmoi exits 0 when a question is cancelled with Ctrl-C or Esc. With no config
+# written, that or a failed clone, nothing was applied.
+if [[ ! -f "$HOME/.config/chezmoi/chezmoi.toml" ]]; then
+  echo "==> Nothing was applied: see above, or a question was left unanswered. Run this again." >&2
+  exit 1
+fi
 if [[ -n "${failed:-}" ]]; then
-  echo "==> Not everything worked: see the lines above that start with 'chezmoi:'. The rest is in place. Run this again to retry, or 'chezmoi apply' in a new terminal." >&2
+  echo "==> Not everything worked: see the lines above that start with 'chezmoi:'. The rest is in place. Run this again to retry, or 'chezmoi apply --keep-going' in a new terminal." >&2
   exit 1
 fi
 echo "==> Done. What's left to do by hand is in the README (New Mac checklist)."

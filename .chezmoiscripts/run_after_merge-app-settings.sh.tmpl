@@ -1,0 +1,83 @@
+{{ if ne (get . "profile") "personal" -}}
+#!/bin/bash
+set -e
+
+# Work Macs only: VS Code's and Tinycast's settings are this Mac's own files, so
+# what the apps save stays out of the public clone (a personal Mac links them into
+# it). The first merge writes every repo key over the live file. A later one
+# writes only the keys whose value in the repo changed since, so the rest of what
+# was changed on this Mac stays: ~/.local/state/dotfiles keeps each repo file as
+# last merged here. Objects merge key by key, a list is one value, and a key the
+# live file alone has, or the repo has dropped, stays.
+#
+# Tinycast watches its file, so a running one picks the merge up.
+#
+# run_after_, on every apply: run_onchange_ wouldn't notice a link into the clone
+# coming back (profile changed to personal and back), a deleted settings file or a
+# skipped merge. "merge" sorts before setup-tinycast, which launches Tinycast to
+# read the file.
+
+{{ if or .chezmoi.config.git.autocommit .chezmoi.config.git.autopush -}}
+# `chezmoi edit-config` changes the profile but leaves what init derived from it.
+echo "chezmoi still commits and pushes on its own on this work Mac. Run: chezmoi init" >&2
+exit 1
+{{ end -}}
+src="{{ .chezmoi.sourceDir }}"
+state="$HOME/.local/state/dotfiles"
+tmp=""
+trap 'rm -f "$tmp"' EXIT
+
+# Write beside the file and rename, so an app never reads half of one. The rename
+# also replaces a symlink with a file and leaves its target alone.
+replace() { # <file> <mode>, new content on stdin
+  tmp="$(mktemp "$1.XXXXXX")"
+  cat >"$tmp"
+  chmod "$2" "$tmp"
+  mv -f "$tmp" "$1"
+}
+
+# The live file with the repo's changes since $last merged in; nothing if that is
+# what it holds already. Read by jq, not the shell:
+# shellcheck disable=SC2016
+program='
+def changed($last): with_entries(
+  .key as $key
+  | if ($last | has($key) | not) then .
+    elif $last[$key] == .value then empty
+    elif (.value | type) == "object" and ($last[$key] | type) == "object" then
+      .value |= changed($last[$key]) | select(.value != {})
+    else . end);
+($live[0] * ($repo[0] | changed($last))) | select(. != $live[0])'
+
+merge() { # <name of the repo file> <live file>
+  local repo="$src/$1" live="$2" mode=644 content="" last='{}' new
+  /usr/bin/jq empty "$repo" # a broken repo file must not become the stored copy
+  mkdir -p "$(dirname "$live")" "$state"
+
+  # A link into the clone becomes a file with the same content, whatever it holds.
+  if [ -L "$live" ] && [[ "$(readlink "$live")" == "$src"/* ]]; then
+    replace "$live" "$mode" <"$live"
+  fi
+
+  if [ -e "$live" ]; then
+    mode="$(/usr/bin/stat -Lf %Lp "$live")"
+    content="$(cat "$live")" # on its own line, so an unreadable file stops here
+  fi
+  if [[ ! "$content" =~ [^[:space:]] ]]; then
+    replace "$live" "$mode" <"$repo"
+  elif ! /usr/bin/jq -es 'length == 1 and (.[0] | type == "object")' <<<"$content" >/dev/null 2>&1; then
+    echo "NOTE: left $live as it is: it isn't plain JSON (comments or trailing commas?)."
+    echo "      Copy what you want from $repo into it, or remove those and run chezmoi apply."
+    return 0
+  else
+    if [ -e "$state/$1" ]; then last="$(cat "$state/$1")"; fi
+    new="$(/usr/bin/jq -n --slurpfile live "$live" --slurpfile repo "$repo" --argjson last "$last" "$program")"
+    if [ -n "$new" ]; then replace "$live" "$mode" <<<"$new"; fi
+  fi
+  # Last, so a merge that failed or was skipped is still pending.
+  replace "$state/$1" 644 <"$repo"
+}
+
+merge Code-settings.json "{{ .chezmoi.homeDir }}/Library/Application Support/Code/User/settings.json"
+merge Tinycast-settings.json "{{ .chezmoi.homeDir }}/.config/tinycast/settings.json"
+{{ end -}}

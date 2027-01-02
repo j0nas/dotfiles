@@ -51,6 +51,7 @@ jobs:
           mkdir -p ~/.config/chezmoi
           printf '[data]\n    profile = "%s"\n    work_email = "you@work.example"\n' \
             "$PROFILE" > ~/.config/chezmoi/chezmoi.toml
+          echo '# an employer line' >> ~/.zshrc
 
       # The token only lifts GitHub's rate limit for mise's downloads.
       - name: Run setup.sh
@@ -71,9 +72,21 @@ jobs:
             command -v "$c" > /dev/null || { echo "missing: $c"; failed=1; }
           done
           [ -e ~/.config/mise/config.toml ] || { echo "missing: mise config"; failed=1; }
+          grep -q 'an employer line' ~/.zshrc.before-dotfiles || { echo "the old ~/.zshrc is gone"; failed=1; }
           [ ! -e ~/.claude/secrets ] || { echo "secrets written without a key"; failed=1; }
           code --list-extensions | grep -q anthropic.claude-code || { echo "missing: VS Code extensions"; failed=1; }
           [ -e ~/.claude/skills/codebase-baseline ] || { echo "missing: shared Claude skill"; failed=1; }
+          src="$(chezmoi source-path)"
+          settings() { # <live file> <repo file>
+            if [ "$PROFILE" = personal ]; then
+              [ -L "$1" ] || { echo "not a link into the repo: $1"; failed=1; }
+            else
+              [ ! -L "$1" ] && jq -es '(.[1] | keys) - (.[0] | keys) == []' "$1" "$src/$2" > /dev/null \
+                || { echo "not a file of its own with the repo's settings: $1"; failed=1; }
+            fi
+          }
+          settings "$HOME/Library/Application Support/Code/User/settings.json" Code-settings.json
+          settings ~/.config/tinycast/settings.json Tinycast-settings.json
           touch ~/check.mp3
           opener="$(osascript -l JavaScript -e 'ObjC.import("AppKit"); $.NSWorkspace.sharedWorkspace
             .URLForApplicationToOpenURL($.NSURL.fileURLWithPath($.NSHomeDirectory().js + "/check.mp3")).path.js')"
@@ -88,6 +101,8 @@ jobs:
             jq -e '.permissions.defaultMode != "bypassPermissions"' ~/.claude/settings.json > /dev/null \
               || { echo "bypassPermissions on a work Mac"; failed=1; }
             [ "$(git config --global user.email)" = you@work.example ] || { echo "git email isn't the work one"; failed=1; }
+            chezmoi dump-config --format=json | jq -e '.git | (.autocommit or .autopush) | not' > /dev/null \
+              || { echo "chezmoi commits on its own on a work Mac"; failed=1; }
           fi
           exit ${failed:-0}
           CHECK

@@ -21,6 +21,7 @@
 #      frontmatter, and every stub into the repo resolves
 #   9. SHORTCUTS.md matches its `# sc:` tags
 #  10. the Go tools in tools/ are gofmt-clean, pass go vet and their tests
+#  11. a work Mac's app-settings merge, run on made-up files in a temp HOME
 #
 # macOS only, like the repo: the templates read ioreg and defaults.
 #
@@ -329,6 +330,51 @@ nogit() { (for v in $(compgen -e | grep '^GIT_'); do unset "$v"; done; "$@"); }
 if ! (cd tools && nogit env GOTOOLCHAIN=local go vet ./... >"$err" 2>&1); then fail "go vet tools/"; show_err; go_ok=0; fi
 if ! (cd tools && nogit env GOTOOLCHAIN=local go test ./... >"$err" 2>&1); then fail "go test tools/"; show_err; go_ok=0; fi
 [ "$go_ok" -eq 1 ] && ok "Go tools gofmt-clean, vetted, tests pass"
+
+# 11. Work Mac settings merge ------------------------------------------------
+# The script alone, applied by chezmoi, so what makes an apply run it is tested
+# too. homeDir is overridden as well as HOME, so nothing can reach the real one.
+m="$tmp/merge"; live="$m/home/.config/tinycast/settings.json"
+mkdir -p "$m/src/.chezmoiscripts" "$(dirname "$live")"
+cp .chezmoiscripts/run_*merge-app-settings.sh.tmpl "$m/src/.chezmoiscripts/"
+printf '*.json\n' >"$m/src/.chezmoiignore"
+: >"$m/chezmoi.toml"
+merge_repo() { # <what both repo files hold>
+  printf '%s\n' "$1" | tee "$m/src/Code-settings.json" >"$m/src/Tinycast-settings.json"
+  HOME="$m/home" chezmoi --source "$m/src" --destination "$m/home" --config "$m/chezmoi.toml" \
+    --persistent-state "$m/state.boltdb" --no-tty \
+    --override-data "{\"profile\":\"work\",\"chezmoi\":{\"homeDir\":\"$m/home\"}}" \
+    apply >>"$err" 2>&1
+}
+live_is() { jq -e ". == $1" "$live" >/dev/null 2>>"$err" || { echo "expected $1, got:"; cat "$live"; } >>"$err"; }
+: >"$err"
+echo '{"a":0,"own":1}' >"$live"
+merge_repo '{"a":1,"n":{"x":1,"y":1},"l":[1],"gone":1}' # first: the repo wins
+live_is '{"a":1,"own":1,"n":{"x":1,"y":1},"l":[1],"gone":1}'
+echo '{"a":5,"own":1,"n":{"x":1,"y":7},"l":[9],"gone":1}' >"$live" # changed in the app
+merge_repo '{"a":1,"n":{"x":2,"y":1},"l":[1]}' # later: only what the repo changed
+live_is '{"a":5,"own":1,"n":{"x":2,"y":7},"l":[9],"gone":1}'
+printf '// c\n{"a":5}\n' >"$live" # not plain JSON: left alone, and still pending
+merge_repo '{"a":3}'
+grep -q '^// c' "$live" || echo "rewrote a file with comments" >>"$err"
+echo '{"a":5}' >"$live"
+merge_repo '{"a":3}'
+live_is '{"a":3}'
+# A profile changed to personal and back leaves a link, with the repo unchanged.
+ln -sf "$m/src/Tinycast-settings.json" "$live"
+merge_repo '{"a":3}'
+[ ! -L "$live" ] || echo "expected a file of its own, got a link into the repo" >>"$err"
+rm -f "$live" # deleted, then emptied: the repo's settings come back
+merge_repo '{"a":3}'
+live_is '{"a":3}'
+: >"$live"
+merge_repo '{"a":3}'
+live_is '{"a":3}'
+# A config still set to auto-commit: nothing is merged until init.
+printf '[git]\nautoPush = true\n' >"$m/chezmoi.toml"
+merge_repo '{"a":4}'
+live_is '{"a":3}'
+if grep -qE '^(expected|rewrote)' "$err"; then fail "work settings merge"; show_err; else ok "work settings merge"; fi
 
 [ "$status" -ne 0 ] && printf '\n\033[31mvalidation failed.\033[0m\n' >&2
 exit "$status"

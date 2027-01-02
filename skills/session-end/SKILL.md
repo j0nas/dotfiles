@@ -47,7 +47,7 @@ A session that ends without this command leaves its draft behind, in any project
 ## Commit and push
 
 9. In each repo this session changed, commit its work and push it, without asking, wherever there is precedent: Jonas has had a session commit and push there before. Most projects have it. The project's CLAUDE.md, its session log or pushed commits from the days of earlier entries show it.
-   - Do it the way it was done before: the same branch or pull request, the project's checks and message style. Where earlier sessions only committed, only commit. A project rule against pushing, or for asking first, still holds.
+   - Do it the way it was done before: the same branch or pull request, the project's checks and message style. Where earlier sessions only committed, only commit. A project rule against pushing, or for asking first, still holds. On a work Mac (`chezmoi execute-template '{{ .profile }}'`), show the diff and ask before committing in the chezmoi source dir, which is public.
    - Stage by name what this session changed, `backlog/` included unless git ignores it. Edits that aren't this session's stay uncommitted.
    - Then check that the push arrived (`git status -sb`). A failing check or a rejected push gets fixed or reported, never bypassed.
    - Without precedent, or when the work is unfinished, leave it uncommitted and ask in the report.

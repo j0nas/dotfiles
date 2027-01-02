@@ -8,7 +8,7 @@ You are working in the user's chezmoi dotfiles repo at `~/.local/share/chezmoi`.
 
 ## Step 0 — Sync first (always)
 
-Before reading or editing anything, sync the source dir with its remote so your commit doesn't diverge: `git -C ~/.local/share/chezmoi pull --rebase --autostash`. chezmoi's autoPush means another `chezmoi edit` (here or on another machine) can leave the remote ahead; pulling first avoids the rebase-conflict dance at push time. `--autostash` keeps any in-progress working-tree edits (catch-up mode) safe. If the rebase surfaces a conflict, resolve it before starting the requested change. Notes about this change go in the dotfiles repo's own log, so run `llm-log note` from the source dir.
+Before reading or editing anything, sync the source dir with its remote so your commit doesn't diverge: `git -C ~/.local/share/chezmoi pull --rebase --autostash`. chezmoi's autoPush (personal Macs) means a `chezmoi edit` on another machine can leave the remote ahead; pulling first avoids the rebase-conflict dance at push time. `--autostash` keeps any in-progress working-tree edits (catch-up mode) safe. If the rebase surfaces a conflict, resolve it before starting the requested change. Notes about this change go in the dotfiles repo's own log, so run `llm-log note` from the source dir.
 
 ## Two modes
 
@@ -17,6 +17,8 @@ The argument describes a change the user wants persisted across machines.
 
 1. **Route** the change to the right file/directory. Common patterns:
    - shell alias → `dot_config/zsh/aliases.zsh`
+   - shell or git line for this Mac only, such as an employer's → `~/.config/zsh/local.zsh` or `~/.config/git/config`, both unmanaged and never committed
+   - shared VS Code or Tinycast setting → `Code-settings.json` or `Tinycast-settings.json`
    - Homebrew brew or cask, or VS Code extension to keep → `.chezmoidata.yaml` (a one-off is just `brew install`, not a dotfiles change)
    - new personal skill or slash command → `skills/<name>/SKILL.md` + `dot_claude/skills/symlink_<name>.tmpl` (contents `{{ .chezmoi.sourceDir }}/skills/<name>`)
    - new rule (loaded into every Claude session) → `rules/<name>.md` + `dot_claude/rules/symlink_<name>.md.tmpl` (contents `{{ .chezmoi.sourceDir }}/rules/<name>.md`)
@@ -35,7 +37,7 @@ The argument describes a change the user wants persisted across machines.
 ### Catch-up mode (no argument)
 Find and persist any uncommitted edits in the source dir.
 
-1. `git -C ~/.local/share/chezmoi status` and `git diff` to see what's there.
+1. `git -C ~/.local/share/chezmoi status` and `git diff` to see what's there. On a work Mac, changes made inside VS Code or Tinycast are that Mac's own and don't show here.
 2. If the working tree is clean, say so and exit.
 3. Skim the diff. If anything looks accidental — a non-managed file appearing, an obviously half-finished edit, a hardcoded secret in plaintext — pause and ask before continuing.
 4. `chezmoi apply` to land any pending source-dir changes locally before committing.
@@ -43,6 +45,7 @@ Find and persist any uncommitted edits in the source dir.
 
 ## Commit
 - Stage explicitly named files. Never `git add -A` or `git add .`.
+- On a work Mac (`chezmoi execute-template '{{ .profile }}'`), show the diff and ask before committing: the commit publishes it, and that Mac holds the employer's things.
 - Generate a focused commit message in the existing repo style: short imperative subject, body explaining the WHY (not the WHAT) in 1-2 sentences. Skim `git log --oneline -10` if you're unsure of tone.
 - Do **not** add a `Co-Authored-By: Claude` or `🤖 Generated with Claude Code` trailer — attribution is intentionally disabled globally (`attribution.commit: ""` in `Claude-settings.json`). Keep the message clean.
 - The repo's post-commit hook (`.githooks/post-commit`) pushes right after the commit. Still run `git -C ~/.local/share/chezmoi push` and confirm it reports up to date, so a push the hook couldn't make (offline, rejected) doesn't go unnoticed.

@@ -5,9 +5,6 @@
 {{- else }}
 	email = {{ .email }}
 {{- end }}
-# The dotfiles repo is public under the personal address, on a work Mac too.
-[includeIf "gitdir:{{ .chezmoi.sourceDir }}/"]
-	path = ~/.config/git/personal
 [init]
 	defaultBranch = main
 [pull]
@@ -44,3 +41,8 @@
 [credential "https://gist.github.com"]
 	helper =
 	helper = !gh auth git-credential
+# The dotfiles repo is public under the personal address, on a work Mac too, and
+# pushes as its owner. Stays last: the credential sections above reset the
+# helpers of whatever comes before them.
+[includeIf "gitdir:{{ .chezmoi.sourceDir }}/"]
+	path = ~/.config/git/personal
